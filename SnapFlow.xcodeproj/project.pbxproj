@@ -27,15 +27,25 @@
 		E7A000032A00000000000001 /* SearchEngine.swift in Sources */ = {isa = PBXBuildFile; fileRef = E7A000022A00000000000001 /* SearchEngine.swift */; };
 		E7A000042A00000000000001 /* SearchEngine.swift in Sources */ = {isa = PBXBuildFile; fileRef = E7A000022A00000000000001 /* SearchEngine.swift */; };
 		E7A000052A00000000000001 /* ClipboardHistorySelectionTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = E7A000062A00000000000001 /* ClipboardHistorySelectionTests.swift */; };
+		D9C000052A00000000000001 /* HyperSwitchSelectionTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = D9C000062A00000000000001 /* HyperSwitchSelectionTests.swift */; };
 		E7A000072A00000000000001 /* ClipboardHistorySelection.swift in Sources */ = {isa = PBXBuildFile; fileRef = E7A000082A00000000000001 /* ClipboardHistorySelection.swift */; };
+		D9C000072A00000000000001 /* HyperSwitchSelection.swift in Sources */ = {isa = PBXBuildFile; fileRef = D9C000082A00000000000001 /* HyperSwitchSelection.swift */; };
 		E7A000092A00000000000001 /* ClipboardHistorySelection.swift in Sources */ = {isa = PBXBuildFile; fileRef = E7A000082A00000000000001 /* ClipboardHistorySelection.swift */; };
+		D9C000092A00000000000001 /* HyperSwitchSelection.swift in Sources */ = {isa = PBXBuildFile; fileRef = D9C000082A00000000000001 /* HyperSwitchSelection.swift */; };
 		E7A000112A00000000000001 /* PasteFlowDetector.swift in Sources */ = {isa = PBXBuildFile; fileRef = E7A000102A00000000000001 /* PasteFlowDetector.swift */; };
+		A7B000112A00000000000001 /* ShortcutActionsModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = A7B000102A00000000000001 /* ShortcutActionsModel.swift */; };
 		E7A000122A00000000000001 /* PasteFlowDetector.swift in Sources */ = {isa = PBXBuildFile; fileRef = E7A000102A00000000000001 /* PasteFlowDetector.swift */; };
+		A7B000122A00000000000001 /* ShortcutActionsModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = A7B000102A00000000000001 /* ShortcutActionsModel.swift */; };
 		E7A000142A00000000000001 /* PasteFlowWindowController.swift in Sources */ = {isa = PBXBuildFile; fileRef = E7A000132A00000000000001 /* PasteFlowWindowController.swift */; };
 		E7A000162A00000000000001 /* PasteFlowDetectorTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = E7A000152A00000000000001 /* PasteFlowDetectorTests.swift */; };
+		A7B000162A00000000000001 /* ShortcutActionsModelTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A7B000152A00000000000001 /* ShortcutActionsModelTests.swift */; };
 		E7A000182A00000000000001 /* GitHubReleaseUpdaterTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = E7A000172A00000000000001 /* GitHubReleaseUpdaterTests.swift */; };
 		E7A0001A2A00000000000001 /* GitHubReleaseUpdater.swift in Sources */ = {isa = PBXBuildFile; fileRef = E7A000192A00000000000001 /* GitHubReleaseUpdater.swift */; };
+		B5A1111A2A00000000000001 /* UpdatePayload.swift in Sources */ = {isa = PBXBuildFile; fileRef = B5A111192A00000000000001 /* UpdatePayload.swift */; };
+		B5A2221A2A00000000000001 /* UpdateInstallation.swift in Sources */ = {isa = PBXBuildFile; fileRef = B5A222192A00000000000001 /* UpdateInstallation.swift */; };
 		E7A0001B2A00000000000001 /* GitHubReleaseUpdater.swift in Sources */ = {isa = PBXBuildFile; fileRef = E7A000192A00000000000001 /* GitHubReleaseUpdater.swift */; };
+		B5A1111B2A00000000000001 /* UpdatePayload.swift in Sources */ = {isa = PBXBuildFile; fileRef = B5A111192A00000000000001 /* UpdatePayload.swift */; };
+		B5A2221B2A00000000000001 /* UpdateInstallation.swift in Sources */ = {isa = PBXBuildFile; fileRef = B5A222192A00000000000001 /* UpdateInstallation.swift */; };
 		E7A000202A00000000000001 /* HyperSwitchWindowController.swift in Sources */ = {isa = PBXBuildFile; fileRef = E7A000212A00000000000001 /* HyperSwitchWindowController.swift */; };
 		E7A000222A00000000000001 /* PermissionGuideWindowController.swift in Sources */ = {isa = PBXBuildFile; fileRef = E7A000232A00000000000001 /* PermissionGuideWindowController.swift */; };
 		E7A000242A00000000000001 /* ClipboardMonitoringPreferenceTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = E7A000252A00000000000001 /* ClipboardMonitoringPreferenceTests.swift */; };
@@ -98,12 +108,18 @@
 		E7A000002A00000000000001 /* SearchEngineTests.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; lineEnding = 0; path = SearchEngineTests.swift; sourceTree = "<group>"; usesTabs = 1; };
 		E7A000022A00000000000001 /* SearchEngine.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; lineEnding = 0; path = SearchEngine.swift; sourceTree = "<group>"; usesTabs = 1; };
 		E7A000062A00000000000001 /* ClipboardHistorySelectionTests.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; lineEnding = 0; path = ClipboardHistorySelectionTests.swift; sourceTree = "<group>"; usesTabs = 1; };
+		D9C000062A00000000000001 /* HyperSwitchSelectionTests.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; lineEnding = 0; path = HyperSwitchSelectionTests.swift; sourceTree = "<group>"; usesTabs = 1; };
 		E7A000082A00000000000001 /* ClipboardHistorySelection.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; lineEnding = 0; path = ClipboardHistorySelection.swift; sourceTree = "<group>"; usesTabs = 1; };
+		D9C000082A00000000000001 /* HyperSwitchSelection.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; lineEnding = 0; path = HyperSwitchSelection.swift; sourceTree = "<group>"; usesTabs = 1; };
 		E7A000102A00000000000001 /* PasteFlowDetector.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; lineEnding = 0; path = PasteFlowDetector.swift; sourceTree = "<group>"; usesTabs = 1; };
+		A7B000102A00000000000001 /* ShortcutActionsModel.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; lineEnding = 0; path = ShortcutActionsModel.swift; sourceTree = "<group>"; usesTabs = 1; };
 		E7A000132A00000000000001 /* PasteFlowWindowController.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; lineEnding = 0; path = PasteFlowWindowController.swift; sourceTree = "<group>"; usesTabs = 1; };
 		E7A000152A00000000000001 /* PasteFlowDetectorTests.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; lineEnding = 0; path = PasteFlowDetectorTests.swift; sourceTree = "<group>"; usesTabs = 1; };
+		A7B000152A00000000000001 /* ShortcutActionsModelTests.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; lineEnding = 0; path = ShortcutActionsModelTests.swift; sourceTree = "<group>"; usesTabs = 1; };
 		E7A000172A00000000000001 /* GitHubReleaseUpdaterTests.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; lineEnding = 0; path = GitHubReleaseUpdaterTests.swift; sourceTree = "<group>"; usesTabs = 1; };
 		E7A000192A00000000000001 /* GitHubReleaseUpdater.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; lineEnding = 0; path = GitHubReleaseUpdater.swift; sourceTree = "<group>"; usesTabs = 1; };
+		B5A111192A00000000000001 /* UpdatePayload.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; lineEnding = 0; path = UpdatePayload.swift; sourceTree = "<group>"; usesTabs = 1; };
+		B5A222192A00000000000001 /* UpdateInstallation.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; lineEnding = 0; path = UpdateInstallation.swift; sourceTree = "<group>"; usesTabs = 1; };
 		E7A000212A00000000000001 /* HyperSwitchWindowController.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; lineEnding = 0; path = HyperSwitchWindowController.swift; sourceTree = "<group>"; usesTabs = 1; };
 		E7A000232A00000000000001 /* PermissionGuideWindowController.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; lineEnding = 0; path = PermissionGuideWindowController.swift; sourceTree = "<group>"; usesTabs = 1; };
 		E7A000252A00000000000001 /* ClipboardMonitoringPreferenceTests.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; lineEnding = 0; path = ClipboardMonitoringPreferenceTests.swift; sourceTree = "<group>"; usesTabs = 1; };
@@ -148,8 +164,10 @@
 				E3500C3524DEDCEF00F4B055 /* SnapFlowTests.swift */,
 				E7A000252A00000000000001 /* ClipboardMonitoringPreferenceTests.swift */,
 				E7A000062A00000000000001 /* ClipboardHistorySelectionTests.swift */,
+				D9C000062A00000000000001 /* HyperSwitchSelectionTests.swift */,
 				E7A000002A00000000000001 /* SearchEngineTests.swift */,
 				E7A000152A00000000000001 /* PasteFlowDetectorTests.swift */,
+				A7B000152A00000000000001 /* ShortcutActionsModelTests.swift */,
 				E7A000172A00000000000001 /* GitHubReleaseUpdaterTests.swift */,
 				E3500C3E24DEDDEC00F4B055 /* Utilities.swift */,
 				E3500C3724DEDCEF00F4B055 /* Info.plist */,
@@ -162,10 +180,14 @@
 			children = (
 				E3BF5634245C2BB30024D9BF /* AppDelegate.swift */,
 				E7A000082A00000000000001 /* ClipboardHistorySelection.swift */,
+				D9C000082A00000000000001 /* HyperSwitchSelection.swift */,
 				E3BF5636245C2BB30024D9BF /* ContentView.swift */,
 				E7A000192A00000000000001 /* GitHubReleaseUpdater.swift */,
+				B5A111192A00000000000001 /* UpdatePayload.swift */,
+				B5A222192A00000000000001 /* UpdateInstallation.swift */,
 				E7A000022A00000000000001 /* SearchEngine.swift */,
 				E7A000102A00000000000001 /* PasteFlowDetector.swift */,
+				A7B000102A00000000000001 /* ShortcutActionsModel.swift */,
 				E7A000132A00000000000001 /* PasteFlowWindowController.swift */,
 				E7A000212A00000000000001 /* HyperSwitchWindowController.swift */,
 				E7A000232A00000000000001 /* PermissionGuideWindowController.swift */,
@@ -410,14 +432,20 @@
 				E3500C3F24DEDDEC00F4B055 /* Utilities.swift in Sources */,
 				E7A000242A00000000000001 /* ClipboardMonitoringPreferenceTests.swift in Sources */,
 				E7A000052A00000000000001 /* ClipboardHistorySelectionTests.swift in Sources */,
+				D9C000052A00000000000001 /* HyperSwitchSelectionTests.swift in Sources */,
 				E7A000092A00000000000001 /* ClipboardHistorySelection.swift in Sources */,
+				D9C000092A00000000000001 /* HyperSwitchSelection.swift in Sources */,
 				E7A000042A00000000000001 /* SearchEngine.swift in Sources */,
 				E3500C3624DEDCEF00F4B055 /* SnapFlowTests.swift in Sources */,
 				E7A000012A00000000000001 /* SearchEngineTests.swift in Sources */,
 				E7A000122A00000000000001 /* PasteFlowDetector.swift in Sources */,
+				A7B000122A00000000000001 /* ShortcutActionsModel.swift in Sources */,
 				E7A000162A00000000000001 /* PasteFlowDetectorTests.swift in Sources */,
+				A7B000162A00000000000001 /* ShortcutActionsModelTests.swift in Sources */,
 				E7A000182A00000000000001 /* GitHubReleaseUpdaterTests.swift in Sources */,
 				E7A0001B2A00000000000001 /* GitHubReleaseUpdater.swift in Sources */,
+				B5A1111B2A00000000000001 /* UpdatePayload.swift in Sources */,
+				B5A2221B2A00000000000001 /* UpdateInstallation.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -428,12 +456,16 @@
 				E3BF5637245C2BB30024D9BF /* ContentView.swift in Sources */,
 				E3BF5635245C2BB30024D9BF /* AppDelegate.swift in Sources */,
 				E7A000072A00000000000001 /* ClipboardHistorySelection.swift in Sources */,
+				D9C000072A00000000000001 /* HyperSwitchSelection.swift in Sources */,
 				E7A000032A00000000000001 /* SearchEngine.swift in Sources */,
 				E7A000112A00000000000001 /* PasteFlowDetector.swift in Sources */,
+				A7B000112A00000000000001 /* ShortcutActionsModel.swift in Sources */,
 				E7A000142A00000000000001 /* PasteFlowWindowController.swift in Sources */,
 				E7A000202A00000000000001 /* HyperSwitchWindowController.swift in Sources */,
 				E7A000222A00000000000001 /* PermissionGuideWindowController.swift in Sources */,
 				E7A0001A2A00000000000001 /* GitHubReleaseUpdater.swift in Sources */,
+				B5A1111A2A00000000000001 /* UpdatePayload.swift in Sources */,
+				B5A2221A2A00000000000001 /* UpdateInstallation.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -630,7 +662,7 @@
 					"@executable_path/../Frameworks",
 				);
 				MACOSX_DEPLOYMENT_TARGET = 10.15;
-				MARKETING_VERSION = 0.7.2;
+				MARKETING_VERSION = 0.8.0;
 				MTL_ENABLE_DEBUG_INFO = INCLUDE_SOURCE;
 				MTL_FAST_MATH = YES;
 				PRODUCT_BUNDLE_IDENTIFIER = com.creazymt.snapflow;
@@ -700,7 +732,7 @@
 					"@executable_path/../Frameworks",
 				);
 				MACOSX_DEPLOYMENT_TARGET = 10.15;
-				MARKETING_VERSION = 0.7.2;
+				MARKETING_VERSION = 0.8.0;
 				MTL_ENABLE_DEBUG_INFO = NO;
 				MTL_FAST_MATH = YES;
 				PRODUCT_BUNDLE_IDENTIFIER = com.creazymt.snapflow;

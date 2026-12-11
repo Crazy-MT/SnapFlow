@@ -1,6 +1,20 @@
 import XCTest
 
 final class PasteFlowDetectorTests: XCTestCase {
+	func testActionPreferencesAreIndependentAndPersisted() {
+		let suite = UUID().uuidString
+		let defaults = UserDefaults(suiteName: suite)!
+		defer { defaults.removePersistentDomain(forName: suite) }
+
+		for action in PasteFlowAction.allCases {
+			XCTAssertTrue(action.isEnabled(in: defaults))
+			action.setEnabled(false, in: defaults)
+			let reopened = UserDefaults(suiteName: suite)!
+			XCTAssertEqual(PasteFlowAction.allCases.filter { !$0.isEnabled(in: reopened) }, [action])
+			action.setEnabled(true, in: defaults)
+		}
+	}
+
 	func testPasteFlowTypeDoesNotIncludeRichText() {
 		let type = PasteFlowType.email("user@example.com")
 
@@ -79,6 +93,28 @@ final class PasteFlowDetectorTests: XCTestCase {
 		XCTAssertEqual(color.red, 10)
 		XCTAssertEqual(color.green, 20)
 		XCTAssertEqual(color.blue, 30)
+	}
+
+	func testNumericTrackingAndInternationalPhone() {
+		for value in ["123456789012", "0123456789012", "12345678901234"] {
+			XCTAssertEqual(PasteFlowDetector.detect(value), .tracking(value))
+		}
+		XCTAssertEqual(PasteFlowDetector.detect("+123456789012"), .phone("+123456789012"))
+	}
+
+	func testCalendarDraftIncludesSelectedDateAndTime() {
+		let date = Date(timeIntervalSince1970: 1_700_000_000)
+		XCTAssertTrue(CalendarEventDraft.contents(for: date, allDay: false).contains("DTSTART:20231114T221320Z\r\n"))
+		let noon = Calendar.current.date(from: DateComponents(year: 2026, month: 7, day: 13, hour: 12))!
+		XCTAssertTrue(CalendarEventDraft.contents(for: noon, allDay: true).contains("DTSTART;VALUE=DATE:20260713\r\n"))
+	}
+
+	func testCalculationOutsideIntegerRange() throws {
+		let expression = "10000000000*10000000000"
+		let value = try XCTUnwrap(PasteFlowDetector.detectMath(expression))
+		XCTAssertEqual(QuickSearchCalculator.formatted(value), "1e+20")
+		XCTAssertEqual(QuickSearchCalculator.result(for: expression), "1e+20")
+		XCTAssertNil(PasteFlowDetector.detectMath(String(repeating: "9", count: 310) + "*2"))
 	}
 
 	func testDetectsMath() {

@@ -62,7 +62,9 @@ enum CarbonSnapFlowKit {
 		_ shortcut: SnapFlowKit.Shortcut,
 		onKeyDown: @escaping (SnapFlowKit.Shortcut) -> Void,
 		onKeyUp: @escaping (SnapFlowKit.Shortcut) -> Void
-	) {
+	) -> Bool {
+		setUpEventHandlerIfNeeded()
+		guard eventHandler != nil else { return false }
 		hotKeyId += 1
 
 		var eventHotKey: EventHotKeyRef?
@@ -71,7 +73,7 @@ enum CarbonSnapFlowKit {
 			UInt32(shortcut.carbonModifiers),
 			EventHotKeyID(signature: hotKeySignature, id: UInt32(hotKeyId)),
 			GetEventDispatcherTarget(),
-			0,
+			UInt32(kEventHotKeyExclusive),
 			&eventHotKey
 		)
 
@@ -79,7 +81,7 @@ enum CarbonSnapFlowKit {
 			registerError == noErr,
 			let carbonHotKey = eventHotKey
 		else {
-			return
+			return false
 		}
 
 		hotKeys[hotKeyId] = HotKey(
@@ -90,7 +92,7 @@ enum CarbonSnapFlowKit {
 			onKeyUp: onKeyUp
 		)
 
-		setUpEventHandlerIfNeeded()
+		return true
 	}
 
 	private static func unregisterHotKey(_ hotKey: HotKey) {

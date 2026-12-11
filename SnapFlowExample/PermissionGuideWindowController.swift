@@ -77,7 +77,7 @@ final class PermissionGuideWindowController: NSWindowController, NSWindowDelegat
 			backing: .buffered,
 			defer: false
 		)
-		window.title = "SnapFlow 权限引导"
+		window.title = "随取权限引导"
 		window.center()
 		window.isReleasedWhenClosed = false
 
@@ -125,31 +125,31 @@ private struct PermissionGuideView: View {
 	var body: some View {
 		VStack(alignment: .leading, spacing: 18) {
 			VStack(alignment: .leading, spacing: 6) {
-				Text("先把权限开好")
+				Text("系统权限")
 					.font(.title)
 					.fontWeight(.semibold)
-				Text("SnapFlow 只在需要的功能上申请权限。完成每一步后回到这里，状态会自动刷新。")
+				Text("已授权但仍显示未开启？点击对应权限的「重新申请」。")
 					.foregroundColor(.secondary)
 					.fixedSize(horizontal: false, vertical: true)
-				}
-
-				PermissionStepView(
-					number: "1",
-					title: "辅助功能",
-					detail: "用于全局快捷键、双击 Command 搜索和窗口聚焦。",
-					isGranted: model.hasAccessibilityAccess,
-					buttonTitle: "打开辅助功能设置"
-				) {
-					SnapFlowPermissionGuide.requestAccessibilityAccess()
-					model.refresh()
-				}
+			}
 
 			PermissionStepView(
-				number: "2",
+				service: .accessibility,
+				title: "辅助功能",
+				detail: "用于全局快捷键、双击 Command 搜索和窗口聚焦。",
+				isGranted: model.hasAccessibilityAccess,
+				buttonTitle: "打开系统设置"
+			) {
+				SnapFlowPermissionGuide.requestAccessibilityAccess()
+				model.refresh()
+			}
+
+			PermissionStepView(
+				service: .screenCapture,
 				title: "屏幕录制",
 				detail: "用于窗口切换时读取窗口列表和缩略图；不开也不会影响普通快捷键。",
 				isGranted: model.hasScreenCaptureAccess,
-				buttonTitle: "打开屏幕录制设置"
+				buttonTitle: "打开系统设置"
 			) {
 				SnapFlowPermissionGuide.requestScreenCaptureAccess()
 				model.refresh()
@@ -158,7 +158,7 @@ private struct PermissionGuideView: View {
 			Spacer()
 
 			HStack {
-				Text(model.hasAccessibilityAccess && model.hasScreenCaptureAccess ? "权限已完成" : "设置完成后可能需要重启 SnapFlow")
+				Text(model.hasAccessibilityAccess && model.hasScreenCaptureAccess ? "权限已完成" : "设置完成后可能需要重启随取")
 					.font(.caption)
 					.foregroundColor(.secondary)
 				Spacer()
@@ -172,8 +172,33 @@ private struct PermissionGuideView: View {
 	}
 }
 
+private enum PrivacyService: String {
+	case accessibility = "Accessibility"
+	case screenCapture = "ScreenCapture"
+
+	func resetForSnapFlow(completion: @escaping (Bool) -> Void) {
+		guard let identifier = Bundle.main.bundleIdentifier else {
+			completion(false)
+			return
+		}
+		let process = Process()
+		process.executableURL = URL(fileURLWithPath: "/usr/bin/tccutil")
+		process.arguments = ["reset", rawValue, identifier]
+		process.terminationHandler = { task in
+			DispatchQueue.main.async { completion(task.terminationStatus == 0) }
+		}
+		do {
+			try process.run()
+		} catch {
+			completion(false)
+		}
+	}
+}
+
 private struct PermissionStepView: View {
-	let number: String
+	let service: PrivacyService
+	@State private var resetting = false
+	@State private var resetFailed = false
 	let title: String
 	let detail: String
 	let isGranted: Bool
@@ -182,16 +207,18 @@ private struct PermissionStepView: View {
 
 	var body: some View {
 		HStack(alignment: .top, spacing: 12) {
-			Text(number)
-				.font(.headline)
-				.foregroundColor(.white)
-				.frame(width: 28, height: 28)
-				.background(Circle().fill(isGranted ? Color.green : Color.accentColor))
+			if #available(macOS 11.0, *) {
+				Image(systemName: service == .accessibility ? "accessibility" : "rectangle.on.rectangle")
+					.font(.system(size: 18, weight: .medium))
+					.foregroundColor(.accentColor)
+					.frame(width: 32, height: 32)
+			}
 
 			VStack(alignment: .leading, spacing: 8) {
 				HStack {
 					Text(title)
 						.font(.headline)
+					Spacer()
 					Text(isGranted ? "已开启" : "未开启")
 						.font(.caption)
 						.foregroundColor(isGranted ? .green : .secondary)
@@ -203,9 +230,25 @@ private struct PermissionStepView: View {
 					.fixedSize(horizontal: false, vertical: true)
 
 				if !isGranted {
-					Button(buttonTitle, action: action)
+					HStack {
+						Button(buttonTitle, action: action)
+						Button("重新申请") {
+							resetting = true
+							service.resetForSnapFlow { success in
+								resetting = false
+								if success { action() } else { resetFailed = true }
+							}
+						}
+					}
+					.disabled(resetting)
+					.alert(isPresented: $resetFailed) {
+						Alert(title: Text("无法重置这项权限"), message: Text("请在系统设置中移除随取的旧记录，再返回这里申请。"))
+					}
 				}
 			}
 		}
+		.padding(14)
+		.background(Color(NSColor.controlBackgroundColor))
+		.cornerRadius(10)
 	}
 }

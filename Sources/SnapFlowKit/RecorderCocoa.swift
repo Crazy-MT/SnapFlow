@@ -212,7 +212,8 @@ extension SnapFlowKit {
 					return nil
 				}
 
-				guard !shortcut.isTakenBySystem else {
+				let handledExternally = self.shortcutName.defaultHandledExternally && shortcut == self.shortcutName.defaultShortcut
+				guard handledExternally || !shortcut.isTakenBySystem else {
 					self.blur()
 
 					NSAlert.showModal(
@@ -227,10 +228,16 @@ extension SnapFlowKit {
 					return nil
 				}
 
-				self.stringValue = "\(shortcut)"
-				self.showsCancelButton = true
+				guard self.saveShortcut(shortcut) else {
+					self.blur()
+					let message = isAssignedToAnotherName(shortcut, excluding: self.shortcutName)
+						? "Another SnapFlow action already uses this keyboard shortcut."
+						: "macOS could not register this keyboard shortcut. Try another combination."
+					NSAlert.showModal(for: self.window, message: message)
+					self.focus()
+					return nil
+				}
 
-				self.saveShortcut(shortcut)
 				self.blur()
 
 				return nil
@@ -239,9 +246,11 @@ extension SnapFlowKit {
 			return shouldBecomeFirstResponder
 		}
 
-		private func saveShortcut(_ shortcut: Shortcut?) {
-			setShortcut(shortcut, for: shortcutName)
+		@discardableResult
+		private func saveShortcut(_ shortcut: Shortcut?) -> Bool {
+			guard setShortcut(shortcut, for: shortcutName) else { return false }
 			onChange?(shortcut)
+			return true
 		}
 	}
 }

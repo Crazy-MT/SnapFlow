@@ -31,21 +31,43 @@ jobs:
         with:
           xcode-version: latest-stable
 
+      - name: Import release signing identity
+        env:
+          CERTIFICATE: ${{ secrets.MACOS_SIGNING_CERTIFICATE_P12_BASE64 }}
+          CERTIFICATE_PASSWORD: ${{ secrets.MACOS_SIGNING_CERTIFICATE_PASSWORD }}
+        run: |
+          set -euo pipefail
+          : "${CERTIFICATE:?Configure the Developer ID Application certificate for SnapFlow releases}"
+          keychain="$RUNNER_TEMP/snapflow-release.keychain-db"
+          password="$(openssl rand -hex 24)"
+          security create-keychain -p "$password" "$keychain"
+          security unlock-keychain -p "$password" "$keychain"
+          umask 077
+          p12="$RUNNER_TEMP/signing.p12"
+          trap 'rm -f "$p12"' EXIT
+          printf '%s' "$CERTIFICATE" | base64 -D > "$p12"
+          security import "$p12" -k "$keychain" -P "$CERTIFICATE_PASSWORD" -T /usr/bin/codesign
+          security set-key-partition-list -S apple-tool:,apple: -s -k "$password" "$keychain" >/dev/null
+          security list-keychains -d user -s "$keychain" "$HOME/Library/Keychains/login.keychain-db"
+
       - name: Build archive
         env:
           ARCHIVE_PATH: ${{ runner.temp }}/SnapFlow.xcarchive
         run: |
           set -euo pipefail
+          version="${RELEASE_TAG#v}"
+          [[ "$version" =~ ^[0-9]+(\.[0-9]+){0,2}$ ]] || { echo "Expected a numeric release tag such as v1.2.3" >&2; exit 1; }
           xcodebuild archive \
             -project SnapFlow.xcodeproj \
             -scheme SnapFlowExample \
             -configuration Release \
             -destination 'generic/platform=macOS' \
             -archivePath "$ARCHIVE_PATH" \
+            MARKETING_VERSION="$version" \
             CODE_SIGN_STYLE=Manual \
-            CODE_SIGN_IDENTITY="-" \
+            CODE_SIGN_IDENTITY="Developer ID Application" \
             CODE_SIGNING_ALLOWED=YES \
-            DEVELOPMENT_TEAM="" \
+            DEVELOPMENT_TEAM=5QA8A4XUL8 \
             PROVISIONING_PROFILE_SPECIFIER="" \
             SKIP_INSTALL=NO
 
@@ -58,7 +80,8 @@ jobs:
           set -euo pipefail
           APP_PATH="$ARCHIVE_PATH/Products/Applications/SnapFlow.app"
 
-          test -d "$APP_PATH"
+          codesign --verify --deep --strict "$APP_PATH"
+          codesign --verify -R='anchor apple generic and identifier "com.creazymt.snapflow" and certificate leaf[subject.OU] = "5QA8A4XUL8" and certificate leaf[field.1.2.840.113635.100.6.1.13] exists' "$APP_PATH"
           mkdir -p "$EXPORT_PATH"
           productbuild \
             --component "$APP_PATH" \

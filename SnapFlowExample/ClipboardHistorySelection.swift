@@ -1,4 +1,4 @@
-import Foundation
+import AppKit
 
 struct ClipboardHistorySource: Equatable {
 	let appName: String?
@@ -93,5 +93,137 @@ enum ClipboardHistorySelection {
 		}
 
 		return updatedItems
+	}
+}
+
+final class ClipboardHistoryManager {
+	private let pasteboard: NSPasteboard
+	private let maxItems: Int
+	private(set) var items: [ClipboardHistoryItem] = []
+	private var lastChangeCount: Int
+	private var timer: Timer?
+
+	/// 轮询发现新复制的文本时回调。
+	/// 仅在轮询路径触发，不在 `setClipboardItem`（用户主动回写历史）时触发。
+	var onNewClipboardText: ((String) -> Void)?
+
+	init(maxItems: Int, pasteboard: NSPasteboard = .general) {
+		self.pasteboard = pasteboard
+		self.maxItems = maxItems
+		self.lastChangeCount = pasteboard.changeCount
+	}
+
+	func start() {
+		stop()
+		lastChangeCount = pasteboard.changeCount
+		let timer = Timer(timeInterval: 2, repeats: true) { [weak self] _ in
+			self?.pollPasteboard()
+		}
+		timer.tolerance = 0.5
+		RunLoop.main.add(timer, forMode: .common)
+		self.timer = timer
+	}
+
+	func stop() {
+		timer?.invalidate()
+		timer = nil
+	}
+
+	func setClipboardItem(_ item: ClipboardHistoryItem) {
+		guard let item = normalizedItem(item), writeItemToPasteboard(item) else { return }
+		lastChangeCount = pasteboard.changeCount
+
+		items = ClipboardHistorySelection.inserting(
+			item,
+			into: items,
+			maxItems: maxItems
+		)
+	}
+
+	func pollPasteboard() {
+		let changeCount = pasteboard.changeCount
+		guard changeCount != lastChangeCount else { return }
+		lastChangeCount = changeCount
+
+		let excludedTypes: Set<NSPasteboard.PasteboardType> = [
+			.init("org.nspasteboard.ConcealedType"), .init("org.nspasteboard.TransientType")
+		]
+		guard !(pasteboard.pasteboardItems ?? []).contains(where: {
+			!excludedTypes.isDisjoint(with: $0.types)
+		}) else { return }
+
+		guard let item = itemFromPasteboard(source: currentSource()) else { return }
+
+		if items.first?.content == item.content { return }
+
+		items = ClipboardHistorySelection.inserting(
+			item,
+			into: items,
+			maxItems: maxItems
+		)
+
+		if case let .text(text) = item.content {
+			onNewClipboardText?(text)
+		}
+	}
+
+	private func itemFromPasteboard(source: ClipboardHistorySource) -> ClipboardHistoryItem? {
+		if let urls = pasteboard.readObjects(
+			forClasses: [NSURL.self],
+			options: [.urlReadingFileURLsOnly: true]
+		) as? [URL], !urls.isEmpty {
+			return ClipboardHistoryItem(content: .files(urls), source: source)
+		}
+
+		if let imageData = pasteboard.data(forType: .png) ?? pasteboard.data(forType: .tiff), !imageData.isEmpty {
+			return ClipboardHistoryItem(content: .image(imageData), source: source)
+		}
+
+		guard let string = pasteboard.string(forType: .string) else { return nil }
+		let trimmed = string.trimmingCharacters(in: .whitespacesAndNewlines)
+		guard !trimmed.isEmpty else { return nil }
+
+		return ClipboardHistoryItem(content: .text(string), source: source)
+	}
+
+	private func writeItemToPasteboard(_ item: ClipboardHistoryItem) -> Bool {
+		pasteboard.clearContents()
+
+		switch item.content {
+		case let .text(text):
+			return pasteboard.setString(text, forType: .string)
+		case let .image(data):
+			if let image = NSImage(data: data) {
+				return pasteboard.writeObjects([image])
+			}
+
+			return pasteboard.setData(data, forType: .tiff)
+		case let .files(urls):
+			return pasteboard.writeObjects(urls as [NSURL])
+		}
+	}
+
+	private func normalizedItem(_ item: ClipboardHistoryItem) -> ClipboardHistoryItem? {
+		switch item.content {
+		case let .text(text):
+			let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+			guard !trimmed.isEmpty else { return nil }
+			return item
+		case let .image(data):
+			guard !data.isEmpty else { return nil }
+			return item
+		case let .files(urls):
+			guard !urls.isEmpty else { return nil }
+			return item
+		}
+	}
+
+	private func currentSource() -> ClipboardHistorySource {
+		let application = NSWorkspace.shared.frontmostApplication
+		return ClipboardHistorySource(
+			appName: application?.localizedName,
+			bundleIdentifier: application?.bundleIdentifier,
+			bundleURL: application?.bundleURL
+		)
 	}
 }

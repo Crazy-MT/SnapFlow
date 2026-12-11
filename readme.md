@@ -1,20 +1,20 @@
-# SnapFlow
+# 随取（SnapFlow）
 
 [English](#english) | [中文](#中文)
 
 ## 中文
 
-这是一个 macOS 桌面软件 **SnapFlow**,一个快捷键效率工具。
+**随取**是一款 macOS 快捷键效率工具。
 
 <img src="screenshot.png" alt="SnapFlow screenshot" width="532">
 
-## SnapFlow 能帮你做什么
+## 随取能帮你做什么
 
-SnapFlow 是一款常驻菜单栏的 macOS 效率工具，把「打开应用、搜索、粘贴」这些每天重复几十次的动作，都收敛到键盘上，让你的手不用离开键盘、注意力不用离开当前窗口。
+随取是一款常驻菜单栏的 macOS 效率工具，把「打开应用、搜索、粘贴」这些每天重复几十次的动作，都收敛到键盘上，让你的手不用离开键盘、注意力不用离开当前窗口。
 
 ### ⌨️ 一键启动常用应用和脚本
 
-给你最常用的三个应用或脚本各绑一个全局快捷键，无论正在用什么软件，按一下就能打开或运行——不用再切到 Finder、Dock 里翻找。
+给你常用的应用或脚本各绑一个全局快捷键，无论正在用什么软件，按一下就能打开或运行——不用再切到 Finder、Dock 里翻找。
 
 - 支持打开任意 `.app`，也支持运行 `.sh`、`.command`、`.scpt`、`.applescript` 脚本。
 - 快捷键自己录，绑定的应用/脚本随时可改。
@@ -70,7 +70,7 @@ PasteFlow 参考 [PurePaste](https://github.com/xiaoyunchengzhu/PurePaste)，接
 | 电话 | 清洗后为 7-15 位数字的号码 |
 | 快递单号 | 覆盖顺丰、圆通、UPS、FedEx 等有限模式，并非穷尽 |
 
-检测逻辑（`PasteFlowDetector`）不依赖 AppKit，作为纯逻辑抽离并配有单元测试；面板 UI 与动作执行在 `PasteFlowWindowController` 中。检测顺序有意做了消歧：日期时间排在电话/数学式之前，时间戳排在电话/快递单号之前，避免纯数字或含 `-` 的串被误判。地址识别是兜底启发式，英文路名缩写只按独立单词匹配。
+检测逻辑（`PasteFlowDetector`）不依赖 AppKit，作为纯逻辑抽离并配有单元测试；面板 UI 与动作执行在 `PasteFlowWindowController` 中。检测顺序有意做了消歧：日期时间排在电话/数学式之前，12 至 14 位纯数字可用于追踪物流；13 位数字同时符合毫秒时间戳时，面板提供复制日期和追踪物流两个动作。地址识别是兜底启发式，英文路名缩写只按独立单词匹配。
 
 ## 系统要求
 
@@ -79,6 +79,8 @@ PasteFlow 参考 [PurePaste](https://github.com/xiaoyunchengzhu/PurePaste)，接
 - 部分 SwiftUI 界面需要 macOS 10.15+
 
 ## 运行
+
+右键菜单栏图标，选择「检查更新」。发现新版后点「安装并重启」，随取会校验更新包中的应用签名和版本，替换当前安装并重新打开。
 
 如果下载 GitHub Releases 自动构建的安装包，首次安装或打开 `SnapFlow.app` 时 macOS 可能会提示“无法打开，因为 Apple 无法检查其是否包含恶意软件”或安全性被阻止。请到「系统设置」→「隐私与安全性」，在安全提示处点击「仍要打开」，之后即可正常启动。
 
@@ -144,7 +146,7 @@ Sources/SnapFlowKit/     # 应用内部的全局快捷键实现
 
 SnapFlowExample/         # macOS 应用本体
   AppDelegate.swift               # 状态栏、菜单、搜索窗、剪切板历史
-  ContentView.swift               # 主窗口和三个快捷键动作
+  ContentView.swift               # 主窗口和动态快捷键列表
   ClipboardHistorySelection.swift # 剪切板历史纯逻辑
   SearchEngine.swift              # 搜索引擎选择和 URL 生成
   PasteFlowDetector.swift         # PasteFlow 内容类型检测（纯逻辑 + 数学解析器）
@@ -183,7 +185,7 @@ SnapFlow is a menu-bar macOS tool that collapses the things you do dozens of tim
 
 ### ⌨️ Launch your go-to apps and scripts instantly
 
-Bind a global shortcut to each of your three most-used apps or scripts. Whatever you're doing, one keystroke opens or runs it — no digging through Finder or the Dock.
+Bind a global shortcut to each of your favorite apps or scripts. Whatever you're doing, one keystroke opens or runs it — no digging through Finder or the Dock.
 
 - Opens any `.app`, and runs `.sh`, `.command`, `.scpt`, and `.applescript` scripts.
 - You record the shortcuts and can rebind the target app/script anytime.

@@ -1,4 +1,3 @@
-import AppKit
 import Foundation
 
 struct AppVersion: Comparable {
@@ -41,10 +40,10 @@ enum AppVersionLabel {
 			let version = infoDictionary["CFBundleShortVersionString"] as? String,
 			!version.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
 		else {
-			return "SnapFlow 版本未知"
+			return "随取 版本未知"
 		}
 
-		return "SnapFlow 版本 \(version)"
+		return "随取 版本 \(version)"
 	}
 }
 
@@ -81,18 +80,15 @@ enum UpdaterError: LocalizedError {
 	case invalidResponse
 	case missingInstallerAsset
 	case downloadFailed
-	case installationLaunchFailed
 
 	var errorDescription: String? {
 		switch self {
 		case .invalidResponse:
-			return "Unable to read the latest SnapFlow release."
+			return "无法读取随取的发布信息。"
 		case .missingInstallerAsset:
-			return "The latest release does not include a supported installer."
+			return "该版本没有可用的 macOS 更新包。"
 		case .downloadFailed:
-			return "Unable to download the update."
-		case .installationLaunchFailed:
-			return "Unable to open the downloaded installer."
+			return "更新包下载失败或格式不正确。"
 		}
 	}
 }
@@ -104,18 +100,15 @@ final class GitHubReleaseUpdater {
 	private let bundle: Bundle
 	private let session: URLSession
 	private let fileManager: FileManager
-	private let workspace: NSWorkspace
 
 	init(
 		bundle: Bundle = .main,
 		session: URLSession = .shared,
-		fileManager: FileManager = .default,
-		workspace: NSWorkspace = .shared
+		fileManager: FileManager = .default
 	) {
 		self.bundle = bundle
 		self.session = session
 		self.fileManager = fileManager
-		self.workspace = workspace
 	}
 
 	static func isRemoteVersion(_ remoteVersion: String, newerThan localVersion: String) -> Bool {
@@ -128,11 +121,6 @@ final class GitHubReleaseUpdater {
 		}.flatMap { asset in
 			installerRank(for: asset.name) == Int.max ? nil : asset
 		}
-	}
-
-	static func installerCandidate(in directoryURL: URL, fileManager: FileManager = .default) -> URL? {
-		firstItem(in: directoryURL, withExtension: "pkg", fileManager: fileManager)
-			?? firstItem(in: directoryURL, withExtension: "app", fileManager: fileManager)
 	}
 
 	static func latestTagName(fromReleasesPageHTML html: String) -> String? {
@@ -203,11 +191,12 @@ final class GitHubReleaseUpdater {
 		}.resume()
 	}
 
-	func downloadAndOpenInstaller(
+	func installUpdate(
 		for asset: GitHubReleaseAsset,
-		completion: @escaping (Result<URL, Error>) -> Void
+		version: String,
+		completion: @escaping (Result<Void, Error>) -> Void
 	) {
-		session.downloadTask(with: asset.browserDownloadURL) { [weak self] temporaryURL, _, error in
+		session.downloadTask(with: asset.browserDownloadURL) { [weak self] temporaryURL, response, error in
 			guard let self = self else { return }
 
 			if let error = error {
@@ -221,19 +210,21 @@ final class GitHubReleaseUpdater {
 			}
 
 			do {
-				let destinationURL = try self.downloadDestination(for: asset.name)
-				if self.fileManager.fileExists(atPath: destinationURL.path) {
-					try self.fileManager.removeItem(at: destinationURL)
+				let staging = try self.makeExtractionDirectory()
+				do {
+					let archive = try self.saveDownload(temporaryURL, response: response, named: asset.name, in: staging)
+					let candidate = try UpdatePayload.prepare(
+						archive: archive, in: staging, expectedVersion: version, currentVersion: self.currentVersion
+					)
+					try UpdateInstallation.installAndScheduleRelaunch(
+						candidate: candidate, destination: self.bundle.bundleURL, staging: staging,
+						currentPID: ProcessInfo.processInfo.processIdentifier
+					)
+				} catch {
+					try? self.fileManager.removeItem(at: staging)
+					throw error
 				}
-				try self.fileManager.moveItem(at: temporaryURL, to: destinationURL)
-				self.openInstaller(at: destinationURL) { result in
-					switch result {
-					case .success:
-						self.complete(.success(destinationURL), completion: completion)
-					case .failure(let error):
-						self.complete(.failure(error), completion: completion)
-					}
-				}
+				self.complete(.success(()), completion: completion)
 			} catch {
 				self.complete(.failure(error), completion: completion)
 			}
@@ -297,150 +288,66 @@ final class GitHubReleaseUpdater {
 		return Int.max
 	}
 
-	private func downloadDestination(for fileName: String) throws -> URL {
-		let downloadsURL = try fileManager.url(
-			for: .downloadsDirectory,
-			in: .userDomainMask,
-			appropriateFor: nil,
-			create: true
-		)
-		return downloadsURL.appendingPathComponent(fileName)
-	}
+	func saveDownload(_ source: URL, response: URLResponse?, named name: String, in downloads: URL) throws -> URL {
+		guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode),
+			name == (name as NSString).lastPathComponent,
+			Self.installerRank(for: name) != Int.max else {
+			throw UpdaterError.downloadFailed
+		}
 
-	private func openInstaller(at url: URL, completion: @escaping (Result<Void, Error>) -> Void) {
-		switch url.pathExtension.lowercased() {
+		// Installer's metadata reader requires a .pkg suffix. Stage under the real asset name.
+		let staging = downloads.appendingPathComponent(".SnapFlow-" + UUID().uuidString, isDirectory: true)
+		try fileManager.createDirectory(at: staging, withIntermediateDirectories: false)
+		defer { try? fileManager.removeItem(at: staging) }
+		let staged = staging.appendingPathComponent(name)
+		try fileManager.moveItem(at: source, to: staged)
+		let validator = Process()
+		switch staged.pathExtension.lowercased() {
 		case "pkg":
-			complete(open(url), completion: completion)
+			validator.executableURL = URL(fileURLWithPath: "/usr/sbin/installer")
+			validator.arguments = ["-pkginfo", "-pkg", staged.path]
 		case "dmg":
-			mountDiskImageAndOpenInstaller(at: url, completion: completion)
+			validator.executableURL = URL(fileURLWithPath: "/usr/bin/hdiutil")
+			validator.arguments = ["imageinfo", "-format", staged.path]
 		case "zip":
-			extractArchiveAndOpenInstaller(at: url, completion: completion)
+			validator.executableURL = URL(fileURLWithPath: "/usr/bin/unzip")
+			validator.arguments = ["-tqq", staged.path]
 		default:
-			complete(.failure(UpdaterError.installationLaunchFailed), completion: completion)
+			throw UpdaterError.downloadFailed
+		}
+		validator.standardInput = FileHandle.nullDevice
+		validator.standardOutput = FileHandle.nullDevice
+		validator.standardError = FileHandle.nullDevice
+		try validator.run()
+		validator.waitUntilExit()
+		guard validator.terminationStatus == 0 else { throw UpdaterError.downloadFailed }
+
+		return try unusedDestination(downloads.appendingPathComponent(name)) { destination in
+			try fileManager.moveItem(at: staged, to: destination)
 		}
 	}
 
-	private func extractArchiveAndOpenInstaller(at url: URL, completion: @escaping (Result<Void, Error>) -> Void) {
-		DispatchQueue.global(qos: .userInitiated).async {
+	private func unusedDestination(_ preferred: URL, create: (URL) throws -> Void) throws -> URL {
+		var destination = preferred
+		var copy = 1
+		while true {
 			do {
-				let extractionURL = url
-					.deletingLastPathComponent()
-					.appendingPathComponent(url.deletingPathExtension().lastPathComponent, isDirectory: true)
-				if self.fileManager.fileExists(atPath: extractionURL.path) {
-					try self.fileManager.removeItem(at: extractionURL)
-				}
-				try self.fileManager.createDirectory(at: extractionURL, withIntermediateDirectories: true)
-
-				let process = Process()
-				process.executableURL = URL(fileURLWithPath: "/usr/bin/ditto")
-				process.arguments = ["-x", "-k", url.path, extractionURL.path]
-
-				do {
-					try process.run()
-					process.waitUntilExit()
-				} catch {
-					self.complete(.failure(error), completion: completion)
-					return
-				}
-
-				guard process.terminationStatus == 0 else {
-					self.complete(.failure(UpdaterError.installationLaunchFailed), completion: completion)
-					return
-				}
-
-				self.openInstallerCandidate(in: extractionURL, fallbackURL: extractionURL, completion: completion)
-			} catch {
-				self.complete(.failure(error), completion: completion)
+				try create(destination)
+				return destination
+			} catch let error as NSError where error.domain == NSCocoaErrorDomain && error.code == NSFileWriteFileExistsError {
+				copy += 1
+				let ext = preferred.pathExtension
+				let base = preferred.deletingPathExtension().lastPathComponent
+				let name = "\(base) (\(copy))" + (ext.isEmpty ? "" : "." + ext)
+				destination = preferred.deletingLastPathComponent().appendingPathComponent(name)
 			}
 		}
 	}
 
-	private func mountDiskImageAndOpenInstaller(at url: URL, completion: @escaping (Result<Void, Error>) -> Void) {
-		DispatchQueue.global(qos: .userInitiated).async {
-			let process = Process()
-			process.executableURL = URL(fileURLWithPath: "/usr/bin/hdiutil")
-			process.arguments = ["attach", "-nobrowse", "-plist", url.path]
-
-			let pipe = Pipe()
-			process.standardOutput = pipe
-			process.standardError = Pipe()
-
-			do {
-				try process.run()
-				process.waitUntilExit()
-			} catch {
-				self.complete(.failure(error), completion: completion)
-				return
-			}
-
-			guard process.terminationStatus == 0 else {
-				self.complete(.failure(UpdaterError.installationLaunchFailed), completion: completion)
-				return
-			}
-
-			let data = pipe.fileHandleForReading.readDataToEndOfFile()
-			let mountedVolumes = self.mountedVolumes(from: data)
-			guard let volumeURL = mountedVolumes.first else {
-				self.complete(.failure(UpdaterError.installationLaunchFailed), completion: completion)
-				return
-			}
-
-			self.openInstallerCandidate(in: volumeURL, fallbackURL: volumeURL, completion: completion)
-		}
-	}
-
-	private func openInstallerCandidate(
-		in directoryURL: URL,
-		fallbackURL: URL,
-		completion: @escaping (Result<Void, Error>) -> Void
-	) {
-		if let installerURL = Self.installerCandidate(in: directoryURL, fileManager: fileManager) {
-			complete(open(installerURL), completion: completion)
-		} else {
-			complete(open(fallbackURL), completion: completion)
-		}
-	}
-
-	private func mountedVolumes(from plistData: Data) -> [URL] {
-		guard
-			let plist = try? PropertyListSerialization.propertyList(from: plistData, format: nil),
-			let dictionary = plist as? [String: Any],
-			let systemEntities = dictionary["system-entities"] as? [[String: Any]]
-		else {
-			return []
-		}
-
-		return systemEntities.compactMap { entity in
-			guard let mountPoint = entity["mount-point"] as? String else {
-				return nil
-			}
-			return URL(fileURLWithPath: mountPoint)
-		}
-	}
-
-	private static func firstItem(
-		in directoryURL: URL,
-		withExtension pathExtension: String,
-		fileManager: FileManager
-	) -> URL? {
-		guard
-			let enumerator = fileManager.enumerator(
-				at: directoryURL,
-				includingPropertiesForKeys: [.isDirectoryKey],
-				options: [.skipsHiddenFiles, .skipsPackageDescendants]
-			)
-		else {
-			return nil
-		}
-
-		for case let itemURL as URL in enumerator where itemURL.pathExtension.lowercased() == pathExtension {
-			return itemURL
-		}
-		return nil
-	}
-
-	private func open(_ url: URL) -> Result<Void, Error> {
-		workspace.open(url) ? .success(()) : .failure(UpdaterError.installationLaunchFailed)
+	func makeExtractionDirectory() throws -> URL {
+		let directory = fileManager.temporaryDirectory.appendingPathComponent("SnapFlow-update-" + UUID().uuidString, isDirectory: true)
+		try fileManager.createDirectory(at: directory, withIntermediateDirectories: false)
+		return directory
 	}
 
 	private func complete<Value>(

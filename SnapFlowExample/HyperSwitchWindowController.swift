@@ -40,14 +40,14 @@ enum HyperSwitchWindowProvider {
 	}
 
 	static func activate(_ item: HyperSwitchWindow) {
-		let application = NSRunningApplication(processIdentifier: item.processID)
-		application?.activate(options: [])
-
-		guard AXIsProcessTrusted() else { return }
+		guard AXIsProcessTrusted(),
+		      let application = NSRunningApplication(processIdentifier: item.processID),
+		      application.bundleIdentifier == item.bundleIdentifier else { return }
 		let appElement = AXUIElementCreateApplication(item.processID)
 		guard let windowElement = axWindow(in: appElement, matching: item) else { return }
 
-		AXUIElementPerformAction(windowElement, kAXRaiseAction as CFString)
+		guard AXUIElementPerformAction(windowElement, kAXRaiseAction as CFString) == .success else { return }
+		application.activate(options: [])
 		AXUIElementSetAttributeValue(appElement, kAXFocusedWindowAttribute as CFString, windowElement)
 		AXUIElementSetAttributeValue(windowElement, kAXMainAttribute as CFString, kCFBooleanTrue)
 	}
@@ -78,7 +78,7 @@ enum HyperSwitchWindowProvider {
 
 		return HyperSwitchWindow(
 			windowID: CGWindowID(windowID),
-			title: title.isEmpty ? "无标题窗口" : title,
+			title: title,
 			appName: appName,
 			bundleIdentifier: application?.bundleIdentifier,
 			processID: processID,
@@ -106,9 +106,47 @@ enum HyperSwitchWindowProvider {
 			return nil
 		}
 
-		return windows.first { window in
-			axString(window, kAXTitleAttribute) == item.title
-		} ?? windows.first
+		// Core Graphics and Accessibility both use top-left screen coordinates.
+		// Refresh the selected window by ID in case it moved or closed since the preview.
+		guard let currentWindows = CGWindowListCopyWindowInfo(.optionAll, kCGNullWindowID) as? [[String: Any]] else {
+			return nil
+		}
+		let processWindows = currentWindows.filter {
+			$0[kCGWindowOwnerPID as String] as? pid_t == item.processID &&
+				$0[kCGWindowLayer as String] as? Int == 0
+		}
+		guard let index = processWindows.firstIndex(where: { $0[kCGWindowNumber as String] as? CGWindowID == item.windowID }) else {
+			return nil
+		}
+		let identities = processWindows.map { info -> HyperSwitchWindowIdentity in
+			let title = (info[kCGWindowName as String] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+			let bounds = (info[kCGWindowBounds as String] as? NSDictionary).flatMap { CGRect(dictionaryRepresentation: $0) }
+			return HyperSwitchWindowIdentity(title: title, bounds: bounds)
+		}
+		let target = identities[index]
+		guard target.uniqueMatch(in: identities) == index else { return nil }
+		let candidates = windows.map { window in
+			HyperSwitchWindowIdentity(
+				title: axString(window, kAXTitleAttribute)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? "",
+				bounds: axBounds(window)
+			)
+		}
+		guard let match = target.uniqueMatch(in: candidates) else { return nil }
+		return windows[match]
+	}
+
+	private static func axBounds(_ window: AXUIElement) -> CGRect? {
+		var origin = CGPoint.zero
+		var size = CGSize.zero
+		func read(_ key: String, type: AXValueType, into pointer: UnsafeMutableRawPointer) -> Bool {
+			var raw: CFTypeRef?
+			guard AXUIElementCopyAttributeValue(window, key as CFString, &raw) == .success,
+			      let raw, CFGetTypeID(raw) == AXValueGetTypeID() else { return false }
+			return AXValueGetValue(raw as! AXValue, type, pointer)
+		}
+		guard read(kAXPositionAttribute, type: .cgPoint, into: &origin),
+		      read(kAXSizeAttribute, type: .cgSize, into: &size) else { return nil }
+		return CGRect(origin: origin, size: size)
 	}
 
 	private static func axString(_ element: AXUIElement, _ attribute: String) -> String? {
@@ -127,7 +165,6 @@ final class HyperSwitchWindowController: NSWindowController, NSWindowDelegate {
 	private var keyDownMonitor: Any?
 	private var localFlagsMonitor: Any?
 	private var globalFlagsMonitor: Any?
-	private var lastTabSelectionTime = Date.distantPast
 	private var isClosing = false
 	private weak var scrollView: NSScrollView?
 	private weak var hintLabel: NSTextField?
@@ -173,11 +210,11 @@ final class HyperSwitchWindowController: NSWindowController, NSWindowDelegate {
 		fatalError("init(coder:) has not been implemented")
 	}
 
-	func show() {
+	func show(direction: HyperSwitchDirection = .forward) {
 		isClosing = false
 		SnapFlowKit.disable(.hyperSwitch)
 		HyperSwitchWindowProvider.requestScreenCaptureAccessIfNeeded()
-		reloadWindows()
+		reloadWindows(direction: direction)
 		window?.alphaValue = 0
 		window?.makeKeyAndOrderFront(nil)
 		window?.layoutIfNeeded()
@@ -198,11 +235,8 @@ final class HyperSwitchWindowController: NSWindowController, NSWindowDelegate {
 		window.makeKeyAndOrderFront(nil)
 	}
 
-	func selectNext() {
-		let now = Date()
-		guard now.timeIntervalSince(lastTabSelectionTime) > 0.08 else { return }
-		lastTabSelectionTime = now
-		select(offset: 1)
+	func select(_ direction: HyperSwitchDirection) {
+		select(offset: direction.rawValue)
 	}
 
 	func closeWindow() {
@@ -327,7 +361,8 @@ final class HyperSwitchWindowController: NSWindowController, NSWindowDelegate {
 			guard let self else { return event }
 			switch event.keyCode {
 			case 48:
-				self.selectNext()
+				guard let direction = HyperSwitchDirection.tab(modifiers: event.modifierFlags, requiresCommand: false) else { return event }
+				self.select(direction)
 				return nil
 			case 125, 124:
 				self.select(offset: 1)
@@ -357,9 +392,9 @@ final class HyperSwitchWindowController: NSWindowController, NSWindowDelegate {
 
 	}
 
-	private func reloadWindows() {
+	private func reloadWindows(direction: HyperSwitchDirection) {
 		windows = HyperSwitchWindowProvider.visibleWindows()
-		selectedIndex = windows.isEmpty ? -1 : 0
+		selectedIndex = windows.isEmpty ? -1 : (direction == .backward ? windows.count - 1 : 0)
 		updateHint()
 		rowViews.forEach { $0.removeFromSuperview() }
 		rowViews = windows.enumerated().map(makeRow)
@@ -379,7 +414,7 @@ final class HyperSwitchWindowController: NSWindowController, NSWindowDelegate {
 	private func updateHint() {
 		let hasSnapshots = windows.contains { $0.snapshot != nil }
 		if !windows.isEmpty, !hasSnapshots, !HyperSwitchWindowProvider.hasScreenCaptureAccess() {
-			hintLabel?.stringValue = "请在系统设置 > 隐私与安全性 > 屏幕录制中允许 SnapFlow"
+			hintLabel?.stringValue = "请在系统设置 > 隐私与安全性 > 屏幕录制中允许随取"
 		} else {
 			hintLabel?.stringValue = "按住 Command，Tab 选择，松开切换    Esc 关闭"
 		}
@@ -407,7 +442,7 @@ final class HyperSwitchWindowController: NSWindowController, NSWindowDelegate {
 		appLabel.lineBreakMode = .byTruncatingTail
 		card.contentView.addSubview(appLabel)
 
-		let titleLabel = NSTextField(labelWithString: item.title)
+		let titleLabel = NSTextField(labelWithString: item.title.isEmpty ? "无标题窗口" : item.title)
 		titleLabel.translatesAutoresizingMaskIntoConstraints = false
 		titleLabel.font = NSFont.systemFont(ofSize: 12, weight: .regular)
 		titleLabel.textColor = .secondaryLabelColor

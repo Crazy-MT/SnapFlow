@@ -1,6 +1,41 @@
+import AppKit
 import XCTest
 
 final class ClipboardHistorySelectionTests: XCTestCase {
+	func testResumingMonitoringSkipsPausedAndConcealedCopiesAndPreservesWhitespace() throws {
+		let pasteboard = NSPasteboard.withUniqueName()
+		let history = ClipboardHistoryManager(maxItems: 5, pasteboard: pasteboard)
+		defer { history.stop(); pasteboard.releaseGlobally() }
+		var actions = [String]()
+		history.onNewClipboardText = { actions.append($0) }
+		history.start()
+		history.stop()
+		pasteboard.clearContents()
+		pasteboard.setString("paused", forType: .string)
+		history.start()
+		history.pollPasteboard()
+		for marker in ["org.nspasteboard.ConcealedType", "org.nspasteboard.TransientType"] {
+			pasteboard.clearContents()
+			let item = NSPasteboardItem()
+			item.setString("private", forType: .string)
+			item.setData(Data(), forType: .init(marker))
+			XCTAssertTrue(pasteboard.writeObjects([item]))
+			history.pollPasteboard()
+		}
+		XCTAssertTrue(history.items.isEmpty)
+		XCTAssertTrue(actions.isEmpty)
+		let text = "  indented\n"
+		pasteboard.clearContents()
+		pasteboard.setString(text, forType: .string)
+		history.pollPasteboard()
+		let saved = try XCTUnwrap(history.items.first)
+		XCTAssertEqual(saved.content, .text(text))
+		XCTAssertEqual(actions, [text])
+		history.setClipboardItem(saved)
+		XCTAssertEqual(pasteboard.string(forType: .string), text)
+	}
+
+
 	func testSelectsNextItemHorizontallyWithWrapping() {
 		XCTAssertEqual(ClipboardHistorySelection.nextIndex(current: 0, count: 3), 1)
 		XCTAssertEqual(ClipboardHistorySelection.nextIndex(current: 2, count: 3), 0)

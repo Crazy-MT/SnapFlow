@@ -13,7 +13,8 @@ extension SnapFlowKit.Name {
 	)
 	static let hyperSwitch = Self(
 		"hyperSwitch",
-		default: .init(.tab, modifiers: [.command])
+		default: .init(.tab, modifiers: [.command]),
+		defaultHandledExternally: true
 	)
 }
 
@@ -33,19 +34,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 	private var clipboardMonitoringMenuItem: NSMenuItem?
 	private var clipboardMonitoringPreference = ClipboardMonitoringPreference()
 	private let clipboardHistoryManager = ClipboardHistoryManager(maxItems: 50)
-	private let shortcutActionsModel = ShortcutActionsModel()
+	private let shortcutActionsModel = ShortcutActionsModel(run: runSoftOrScript)
 	private let updater = GitHubReleaseUpdater()
 	private var clipboardHistoryWindowController: ClipboardHistoryWindowController?
 	private var hyperSwitchWindowController: HyperSwitchWindowController?
 	private var pasteFlowWindowController: PasteFlowWindowController?
+	private var updateMenuItem: NSMenuItem?
 	private var isCheckingForUpdates = false
 	private var isDownloadingUpdate = false
 
 	func applicationDidFinishLaunching(_ notification: Notification) {
 		setupStatusBar()
 		setupShortcutsPopover()
-		createMenus()
-		showPermissionGuideOnFirstLaunchIfNeeded()
+		showPermissionGuideAfterInstallIfNeeded()
 		setupDoubleCommandDetection()
 		setupClipboardHistory()
 		setupHyperSwitch()
@@ -53,11 +54,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 		checkForUpdatesAutomatically()
 	}
 	
-	private func showPermissionGuideOnFirstLaunchIfNeeded() {
+	private func showPermissionGuideAfterInstallIfNeeded() {
 		guard SnapFlowPermissionGuide.needsGuide else { return }
-		let key = "didShowPermissionGuide"
-		guard !UserDefaults.standard.bool(forKey: key) else { return }
-		UserDefaults.standard.set(true, forKey: key)
+		let key = "permissionGuideExecutableDate"
+		if let executable = Bundle.main.executableURL,
+		   let values = try? executable.resourceValues(forKeys: [.contentModificationDateKey]),
+		   let date = values.contentModificationDate {
+			guard UserDefaults.standard.object(forKey: key) as? Date != date else { return }
+			UserDefaults.standard.set(date, forKey: key)
+		}
 		DispatchQueue.main.async { [weak self] in
 			self?.showPermissionGuide()
 		}
@@ -75,7 +80,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
 		let menu = NSMenu()
 		menu.addItem(NSMenuItem(title: "权限引导...", action: #selector(showPermissionGuideFromMenu), keyEquivalent: ""))
-		menu.addItem(NSMenuItem(title: "检查更新...", action: #selector(checkForUpdatesFromMenu), keyEquivalent: ""))
+		let updateItem = NSMenuItem(title: "检查更新...", action: #selector(checkForUpdatesFromMenu), keyEquivalent: "")
+		menu.addItem(updateItem)
+		updateMenuItem = updateItem
 		let networkSpeedItem = NSMenuItem(
 			title: "显示菜单栏网速",
 			action: #selector(toggleNetworkSpeed),
@@ -97,7 +104,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 		versionItem.isEnabled = false
 		menu.addItem(versionItem)
 		menu.addItem(NSMenuItem.separator())
-		menu.addItem(NSMenuItem(title: "Quit", action: #selector(quitApp), keyEquivalent: "q"))
+		menu.addItem(NSMenuItem(title: "退出随取", action: #selector(quitApp), keyEquivalent: "q"))
 		statusMenu = menu
 		applyNetworkSpeedPreference()
 	}
@@ -112,10 +119,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 		iconView.imageScaling = .scaleProportionallyDown
 		if let image = NSImage(named: NSImage.Name("MenuBarIcon")) {
 			image.size = NSSize(width: 18, height: 18)
-			image.isTemplate = false
+			image.isTemplate = true
 			iconView.image = image
 		} else if #available(macOS 11.0, *) {
-			iconView.image = NSImage(systemSymbolName: "command", accessibilityDescription: "SnapFlowKit")
+			iconView.image = NSImage(systemSymbolName: "command", accessibilityDescription: "随取")
 		}
 
 		let label = NSTextField(labelWithString: NetworkSpeedMonitor.format(.init(uploadBytesPerSecond: 0, downloadBytesPerSecond: 0)))
@@ -145,7 +152,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 		let popover = NSPopover()
 		popover.behavior = .transient
 		popover.animates = true
-		popover.contentSize = NSSize(width: 560, height: 420)
+		popover.contentSize = NSSize(width: 560, height: 460)
                 popover.contentViewController = NSHostingController(
                         rootView: ContentView(
                                 model: shortcutActionsModel,
@@ -247,9 +254,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 	}
 
 	private func checkForUpdates(isAutomatic: Bool) {
+		guard !isDownloadingUpdate else {
+			if !isAutomatic { showAlert(title: "正在更新", message: "安装完成后，随取将自动重新打开。") }
+			return
+		}
 		guard !isCheckingForUpdates else {
 			if !isAutomatic {
-				showAlert(title: "正在检查更新", message: "SnapFlow 正在检查最新版本。")
+				showAlert(title: "正在检查更新", message: "随取正在检查最新版本。")
 			}
 			return
 		}
@@ -262,7 +273,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 			switch result {
 			case .success(.upToDate):
 				if !isAutomatic {
-					self.showAlert(title: "已是最新版本", message: "当前 SnapFlow 已经是最新版本。")
+					self.showAlert(title: "已是最新版本", message: "随取已经是最新版本。")
 				}
 			case .success(.updateAvailable(let release, let asset)):
 				self.showUpdateAvailableAlert(release: release, asset: asset)
@@ -277,38 +288,30 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 	private func showUpdateAvailableAlert(release: GitHubRelease, asset: GitHubReleaseAsset) {
 		let alert = NSAlert()
 		alert.messageText = "发现新版本 \(release.tagName)"
-		alert.informativeText = "是否下载并启动安装？"
+		alert.informativeText = "安装完成后，随取将自动重新打开。"
 		alert.alertStyle = .informational
-		alert.addButton(withTitle: "下载并安装")
+		alert.addButton(withTitle: "安装并重启")
 		alert.addButton(withTitle: "稍后")
 
 		guard alert.runModal() == .alertFirstButtonReturn else {
 			return
 		}
 
-		downloadAndOpenUpdate(asset)
+		installUpdate(asset, version: release.tagName)
 	}
 
-	private func downloadAndOpenUpdate(_ asset: GitHubReleaseAsset) {
-		guard !isDownloadingUpdate else {
-			showAlert(title: "正在下载更新", message: "SnapFlow 正在下载更新安装包。")
-			return
-		}
-
+	private func installUpdate(_ asset: GitHubReleaseAsset, version: String) {
+		guard !isDownloadingUpdate else { return }
 		isDownloadingUpdate = true
-		updater.downloadAndOpenInstaller(for: asset) { [weak self] result in
-			guard let self = self else { return }
-			self.isDownloadingUpdate = false
-
+		updateMenuItem?.title = "正在更新到 " + version + "…"
+		updater.installUpdate(for: asset, version: version) { [weak self] result in
 			switch result {
 			case .success:
-				self.showAlert(
-					title: "下载完成",
-					message: "安装器已打开。点击“确定”后 SnapFlow 会自动退出，请继续在安装器中完成更新。"
-				)
 				NSApp.terminate(nil)
 			case .failure(let error):
-				self.showAlert(title: "更新下载失败", message: error.localizedDescription)
+				self?.isDownloadingUpdate = false
+				self?.updateMenuItem?.title = "检查更新..."
+				self?.showAlert(title: "更新失败", message: error.localizedDescription)
 			}
 		}
 	}
@@ -321,41 +324,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 		alert.runModal()
 	}
 
-	func createMenus() {
-		let testMenuItem = NSMenuItem()
-		NSApp.mainMenu?.addItem(testMenuItem)
-
-		let testMenu = NSMenu()
-		testMenu.title = "Test"
-		testMenuItem.submenu = testMenu
-
-		let shortcut1 = NSMenuItem()
-		shortcut1.title = "Shortcut 1"
-		shortcut1.action = #selector(shortcutAction1)
-		shortcut1.setShortcut(for: .testShortcut1)
-		testMenu.addItem(shortcut1)
-
-		let shortcut2 = NSMenuItem()
-		shortcut2.title = "Shortcut 2"
-		shortcut2.action = #selector(shortcutAction2)
-		shortcut2.setShortcut(for: .testShortcut2)
-		testMenu.addItem(shortcut2)
-	}
-
-	@objc
-	func shortcutAction1(_ sender: NSMenuItem) {
-		let alert = NSAlert()
-		alert.messageText = "Shortcut 1 menu item action triggered!"
-		alert.runModal()
-	}
-
-	@objc
-	func shortcutAction2(_ sender: NSMenuItem) {
-		let alert = NSAlert()
-		alert.messageText = "Shortcut 2 menu item action triggered!"
-		alert.runModal()
-	}
-	
 	private func setupDoubleCommandDetection() {
 		doubleCommandHotKey = DoubleCommandHotKey(threshold: 0.5) { [weak self] in
 			self?.showSearchWindow()
@@ -406,8 +374,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 			shouldHandle: {
 				SnapFlowKit.getShortcut(for: .hyperSwitch) == SnapFlowKit.Shortcut(.tab, modifiers: [.command])
 			},
-			onTrigger: { [weak self] in
-				self?.handleHyperSwitchHotKey()
+			onTrigger: { [weak self] direction in
+				self?.handleHyperSwitchHotKey(direction)
 			},
 			onCancel: { [weak self] in
 				guard let controller = self?.hyperSwitchWindowController, controller.isVisible else { return false }
@@ -418,7 +386,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 		commandTabHotKey?.start()
 	}
 
-	private func handleHyperSwitchHotKey() {
+	private func handleHyperSwitchHotKey(_ direction: HyperSwitchDirection = .forward) {
 		guard !SnapFlowPermissionGuide.needsGuide else {
 			showPermissionGuide()
 			return
@@ -426,19 +394,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
 		if let controller = hyperSwitchWindowController, controller.isVisible {
 			controller.activateAndFocus()
-			controller.selectNext()
+			controller.select(direction)
 			return
 		}
 
-                showHyperSwitchPreviewWindow()
-        }
+		showHyperSwitchPreviewWindow(direction: direction)
+	}
 
         private func showHyperSwitchPreviewFromDebugButton() {
                 shortcutsPopover.performClose(nil)
                 showHyperSwitchPreviewWindow()
         }
 
-        private func showHyperSwitchPreviewWindow() {
+        private func showHyperSwitchPreviewWindow(direction: HyperSwitchDirection = .forward) {
                 guard !SnapFlowPermissionGuide.needsGuide else {
                         showPermissionGuide()
                         return
@@ -453,7 +421,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 			self?.hyperSwitchWindowController = nil
 		}
 		hyperSwitchWindowController = controller
-		controller.show()
+		controller.show(direction: direction)
 	}
 
 	private func showPasteFlowPanel(for text: String) {
@@ -462,9 +430,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
 		pasteFlowWindowController?.closeWindow()
 
-		let controller = PasteFlowWindowController(type: type) { [weak self] in
-			self?.pasteFlowWindowController = nil
-		}
+		guard let controller = PasteFlowWindowController(type: type, sourceText: text, onClose: { [weak self] closingController in
+			if self?.pasteFlowWindowController === closingController {
+				self?.pasteFlowWindowController = nil
+			}
+		}) else { return }
 		pasteFlowWindowController = controller
 		controller.show()
 	}
@@ -663,12 +633,12 @@ final class NetworkSpeedMonitor {
 
 final class CommandTabHotKey {
 	private let shouldHandle: () -> Bool
-	private let onTrigger: () -> Void
+	private let onTrigger: (HyperSwitchDirection) -> Void
 	private let onCancel: () -> Bool
 	private var eventTap: CFMachPort?
 	private var runLoopSource: CFRunLoopSource?
 
-	init(shouldHandle: @escaping () -> Bool, onTrigger: @escaping () -> Void, onCancel: @escaping () -> Bool) {
+	init(shouldHandle: @escaping () -> Bool, onTrigger: @escaping (HyperSwitchDirection) -> Void, onCancel: @escaping () -> Bool) {
 		self.shouldHandle = shouldHandle
 		self.onTrigger = onTrigger
 		self.onCancel = onCancel
@@ -703,23 +673,21 @@ final class CommandTabHotKey {
 			let instance = Unmanaged<CommandTabHotKey>.fromOpaque(userInfo).takeUnretainedValue()
 			let flags = NSEvent.ModifierFlags(rawValue: UInt(cgEvent.flags.rawValue)).intersection(.deviceIndependentFlagsMask)
 			let keyCode = cgEvent.getIntegerValueField(.keyboardEventKeycode)
-			guard
-				instance.shouldHandle(),
-				flags.contains(.command)
-			else {
+			guard instance.shouldHandle() else {
 				return Unmanaged.passUnretained(cgEvent)
 			}
 
-			if keyCode == CGKeyCode(kVK_Escape), instance.onCancel() {
+			if keyCode == CGKeyCode(kVK_Escape), flags.subtracting(.capsLock) == .command, instance.onCancel() {
 				return nil
 			}
 
-			guard keyCode == CGKeyCode(kVK_Tab) else {
+			guard keyCode == CGKeyCode(kVK_Tab),
+			      let direction = HyperSwitchDirection.tab(modifiers: flags, requiresCommand: true) else {
 				return Unmanaged.passUnretained(cgEvent)
 			}
 
 			DispatchQueue.main.async { [onTrigger = instance.onTrigger] in
-				onTrigger()
+				onTrigger(direction)
 			}
 			return nil
 		}
@@ -1295,129 +1263,6 @@ extension SearchWindowController: NSSearchFieldDelegate {
 			return false
 		}
 		return true
-	}
-}
-
-final class ClipboardHistoryManager {
-	private let pasteboard = NSPasteboard.general
-	private let maxItems: Int
-	private(set) var items: [ClipboardHistoryItem] = []
-	private var lastChangeCount: Int
-	private var timer: Timer?
-
-	/// 轮询发现新复制的文本时回调。
-	/// 仅在轮询路径触发，不在 `setClipboardItem`（用户主动回写历史）时触发。
-	var onNewClipboardText: ((String) -> Void)?
-	
-	init(maxItems: Int) {
-		self.maxItems = maxItems
-		self.lastChangeCount = pasteboard.changeCount
-	}
-	
-	func start() {
-		stop()
-		let timer = Timer(timeInterval: 2, repeats: true) { [weak self] _ in
-			self?.pollPasteboard()
-		}
-		timer.tolerance = 0.5
-		RunLoop.main.add(timer, forMode: .common)
-		self.timer = timer
-	}
-	
-	func stop() {
-		timer?.invalidate()
-		timer = nil
-	}
-	
-	func setClipboardItem(_ item: ClipboardHistoryItem) {
-		guard let item = normalizedItem(item), writeItemToPasteboard(item) else { return }
-		lastChangeCount = pasteboard.changeCount
-		
-		items = ClipboardHistorySelection.inserting(
-			item,
-			into: items,
-			maxItems: maxItems
-		)
-	}
-	
-	private func pollPasteboard() {
-		let changeCount = pasteboard.changeCount
-		guard changeCount != lastChangeCount else { return }
-		lastChangeCount = changeCount
-		
-		guard let item = itemFromPasteboard(source: currentSource()) else { return }
-		
-		if items.first?.content == item.content { return }
-		
-		items = ClipboardHistorySelection.inserting(
-			item,
-			into: items,
-			maxItems: maxItems
-		)
-
-		if case let .text(text) = item.content {
-			onNewClipboardText?(text)
-		}
-	}
-
-	private func itemFromPasteboard(source: ClipboardHistorySource) -> ClipboardHistoryItem? {
-		if let urls = pasteboard.readObjects(
-			forClasses: [NSURL.self],
-			options: [.urlReadingFileURLsOnly: true]
-		) as? [URL], !urls.isEmpty {
-			return ClipboardHistoryItem(content: .files(urls), source: source)
-		}
-
-		if let imageData = pasteboard.data(forType: .png) ?? pasteboard.data(forType: .tiff), !imageData.isEmpty {
-			return ClipboardHistoryItem(content: .image(imageData), source: source)
-		}
-
-		guard let string = pasteboard.string(forType: .string) else { return nil }
-		let trimmed = string.trimmingCharacters(in: .whitespacesAndNewlines)
-		guard !trimmed.isEmpty else { return nil }
-
-		return ClipboardHistoryItem(content: .text(trimmed), source: source)
-	}
-
-	private func writeItemToPasteboard(_ item: ClipboardHistoryItem) -> Bool {
-		pasteboard.clearContents()
-
-		switch item.content {
-		case let .text(text):
-			return pasteboard.setString(text, forType: .string)
-		case let .image(data):
-			if let image = NSImage(data: data) {
-				return pasteboard.writeObjects([image])
-			}
-
-			return pasteboard.setData(data, forType: .tiff)
-		case let .files(urls):
-			return pasteboard.writeObjects(urls as [NSURL])
-		}
-	}
-
-	private func normalizedItem(_ item: ClipboardHistoryItem) -> ClipboardHistoryItem? {
-		switch item.content {
-		case let .text(text):
-			let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
-			guard !trimmed.isEmpty else { return nil }
-			return ClipboardHistoryItem(content: .text(trimmed), source: item.source)
-		case let .image(data):
-			guard !data.isEmpty else { return nil }
-			return item
-		case let .files(urls):
-			guard !urls.isEmpty else { return nil }
-			return item
-		}
-	}
-
-	private func currentSource() -> ClipboardHistorySource {
-		let application = NSWorkspace.shared.frontmostApplication
-		return ClipboardHistorySource(
-			appName: application?.localizedName,
-			bundleIdentifier: application?.bundleIdentifier,
-			bundleURL: application?.bundleURL
-		)
 	}
 }
 

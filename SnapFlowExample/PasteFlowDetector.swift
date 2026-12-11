@@ -1,5 +1,47 @@
 import Foundation
 
+enum PasteFlowAction: String, CaseIterable {
+	case openURL
+	case composeEmail
+	case callPhone
+	case openMap
+	case copyIP
+	case copyHEX
+	case copyRGB
+	case addCalendar
+	case copyDate
+	case copyJSON
+	case copyResult
+	case trackPackage
+
+	var title: String {
+		switch self {
+		case .openURL: return "在浏览器打开"
+		case .composeEmail: return "撰写邮件"
+		case .callPhone: return "拨打"
+		case .openMap: return "在地图打开"
+		case .copyIP: return "复制 IP"
+		case .copyHEX: return "复制 HEX"
+		case .copyRGB: return "复制 RGB"
+		case .addCalendar: return "添加到日历"
+		case .copyDate: return "复制日期"
+		case .copyJSON: return "复制格式化 JSON"
+		case .copyResult: return "复制结果"
+		case .trackPackage: return "追踪物流"
+		}
+	}
+
+	private var preferenceKey: String { "pasteFlow.action." + rawValue }
+
+	func isEnabled(in defaults: UserDefaults = .standard) -> Bool {
+		defaults.object(forKey: preferenceKey) as? Bool ?? true
+	}
+
+	func setEnabled(_ enabled: Bool, in defaults: UserDefaults = .standard) {
+		defaults.set(enabled, forKey: preferenceKey)
+	}
+}
+
 /// 检测到的剪贴板内容类型。纯数据，不依赖 AppKit，便于单元测试。
 enum PasteFlowType: Equatable {
 	case url(URL)
@@ -61,14 +103,14 @@ enum PasteFlowDetector {
 		if let timestamp = detectTimestamp(text) {
 			return .timestamp(date: timestamp.0, formatted: timestamp.1)
 		}
+		if detectTracking(text) {
+			return .tracking(text)
+		}
 		if let phone = detectPhone(text) {
 			return .phone(phone)
 		}
 		if let result = detectMath(text) {
 			return .math(expression: text, result: result)
-		}
-		if detectTracking(text) {
-			return .tracking(text)
 		}
 		if detectAddress(text) {
 			return .address(text)
@@ -196,7 +238,7 @@ enum PasteFlowDetector {
 		guard text.contains(where: { $0.isNumber }) else { return nil }
 
 		var parser = MathParser(text)
-		guard let value = parser.parse() else { return nil }
+		guard let value = parser.parse(), value.isFinite else { return nil }
 		return value
 	}
 
@@ -350,5 +392,30 @@ private struct MathParser {
 
 	private func peek() -> Character? {
 		index < characters.count ? characters[index] : nil
+	}
+}
+
+
+enum CalendarEventDraft {
+	static func contents(for date: Date, allDay: Bool) -> String {
+		let formatter = DateFormatter()
+		formatter.locale = Locale(identifier: "en_US_POSIX")
+		formatter.calendar = Calendar(identifier: .gregorian)
+		formatter.timeZone = TimeZone(secondsFromGMT: 0)
+		formatter.dateFormat = "yyyyMMdd'T'HHmmss'Z'"
+		let stamp = formatter.string(from: Date())
+		let start: String
+		if allDay {
+			formatter.timeZone = .current
+			formatter.dateFormat = "yyyyMMdd"
+			start = "DTSTART;VALUE=DATE:" + formatter.string(from: date)
+		} else {
+			start = "DTSTART:" + formatter.string(from: date)
+		}
+		return [
+			"BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//SnapFlow//Calendar//EN",
+			"BEGIN:VEVENT", "UID:" + UUID().uuidString, "DTSTAMP:" + stamp,
+			start, "SUMMARY:新事项", "END:VEVENT", "END:VCALENDAR", ""
+		].joined(separator: "\r\n")
 	}
 }

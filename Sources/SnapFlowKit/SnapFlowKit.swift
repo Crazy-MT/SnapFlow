@@ -7,7 +7,8 @@ public enum SnapFlowKit {
 	/// :nodoc:
 	public typealias KeyAction = () -> Void
 
-	private static var registeredShortcuts = Set<Shortcut>()
+	// Older preferences can share one combination. Its first enabled owner receives events.
+	private static var owners = [Shortcut: [String]]()
 	private static var activeShortcuts = Set<Shortcut>()
 
 	// Not currently used. For the future.
@@ -20,30 +21,36 @@ public enum SnapFlowKit {
 	/// When `true`, event handlers will not be called for registered keyboard shortcuts.
 	static var isPaused = false
 
-	private static func register(_ shortcut: Shortcut) {
-		guard !registeredShortcuts.contains(shortcut) else {
-			return
+	@discardableResult
+	private static func register(_ shortcut: Shortcut, for name: Name) -> Bool {
+		if name.defaultHandledExternally && shortcut == name.defaultShortcut { return true }
+		if var names = owners[shortcut] {
+			if !names.contains(name.rawValue) {
+				names.append(name.rawValue)
+				owners[shortcut] = names
+			}
+			return true
 		}
 
-		CarbonSnapFlowKit.register(
-			shortcut,
-			onKeyDown: handleOnKeyDown,
-			onKeyUp: handleOnKeyUp
-		)
-
-		registeredShortcuts.insert(shortcut)
+		guard CarbonSnapFlowKit.register(shortcut, onKeyDown: handleOnKeyDown, onKeyUp: handleOnKeyUp) else {
+			return false
+		}
+		owners[shortcut] = [name.rawValue]
+		return true
 	}
 
-	private static func unregister(_ shortcut: Shortcut) {
+	private static func unregister(_ shortcut: Shortcut, for name: Name) {
+		owners[shortcut]?.removeAll { $0 == name.rawValue }
+		guard owners[shortcut]?.isEmpty == true else { return }
+		owners.removeValue(forKey: shortcut)
 		CarbonSnapFlowKit.unregister(shortcut)
-		registeredShortcuts.remove(shortcut)
 		activeShortcuts.remove(shortcut)
 	}
 
 	// TODO: Doc comment and make this public.
 	static func unregisterAll() {
 		CarbonSnapFlowKit.unregisterAll()
-		registeredShortcuts.removeAll()
+		owners.removeAll()
 		activeShortcuts.removeAll()
 
 		// TODO: Should remove user defaults too.
@@ -58,7 +65,7 @@ public enum SnapFlowKit {
 			return
 		}
 
-		unregister(shortcut)
+		unregister(shortcut, for: name)
 	}
 
 	/**
@@ -69,7 +76,7 @@ public enum SnapFlowKit {
 			return
 		}
 
-		register(shortcut)
+		register(shortcut, for: name)
 	}
 
 	/**
@@ -139,13 +146,14 @@ public enum SnapFlowKit {
 
 	You would usually not need this as the user would be the one setting the shortcut in a preferences user-interface, but it can be useful when, for example, migrating from a different keyboard shortcuts package.
 	*/
-	public static func setShortcut(_ shortcut: Shortcut?, for name: Name) {
+	@discardableResult
+	public static func setShortcut(_ shortcut: Shortcut?, for name: Name) -> Bool {
 		guard let shortcut = shortcut else {
 			userDefaultsRemove(name: name)
-			return
+			return true
 		}
 
-		userDefaultsSet(name: name, shortcut: shortcut)
+		return userDefaultsSet(name: name, shortcut: shortcut)
 	}
 
 	/**
@@ -180,7 +188,7 @@ public enum SnapFlowKit {
 		}
 
 		for (name, handlers) in userDefaultsKeyDownHandlers {
-			guard getShortcut(for: name) == shortcut else {
+			guard owners[shortcut]?.first == name.rawValue else {
 				continue
 			}
 
@@ -204,7 +212,7 @@ public enum SnapFlowKit {
 		}
 
 		for (name, handlers) in userDefaultsKeyUpHandlers {
-			guard getShortcut(for: name) == shortcut else {
+			guard owners[shortcut]?.first == name.rawValue else {
 				continue
 			}
 
@@ -252,7 +260,7 @@ public enum SnapFlowKit {
 
 		// If the keyboard shortcut already exist, we register it.
 		if let shortcut = getShortcut(for: name) {
-			register(shortcut)
+			register(shortcut, for: name)
 		}
 	}
 
@@ -286,8 +294,20 @@ public enum SnapFlowKit {
 
 		// If the keyboard shortcut already exist, we register it.
 		if let shortcut = getShortcut(for: name) {
-			register(shortcut)
+			register(shortcut, for: name)
 		}
+	}
+
+	/// Permanently remove a user-created binding and its listeners.
+	public static func removeBinding(for name: Name) {
+		let shortcut = getShortcut(for: name)
+		userDefaultsKeyDownHandlers.removeValue(forKey: name)
+		userDefaultsKeyUpHandlers.removeValue(forKey: name)
+		UserDefaults.standard.removeObject(forKey: userDefaultsKey(for: name))
+		if let shortcut {
+			unregister(shortcut, for: name)
+		}
+		userDefaultsDidChange(name: name)
 	}
 
 	private static let userDefaultsPrefix = "SnapFlowKit_"
@@ -300,18 +320,25 @@ public enum SnapFlowKit {
 		NotificationCenter.default.post(name: .shortcutByNameDidChange, object: nil, userInfo: ["name": name])
 	}
 
-	static func userDefaultsSet(name: Name, shortcut: Shortcut) {
-		guard let encoded = try? JSONEncoder().encode(shortcut).string else {
-			return
+	static func isAssignedToAnotherName(_ shortcut: Shortcut, excluding name: Name) -> Bool {
+		let ownKey = userDefaultsKey(for: name)
+		return UserDefaults.standard.dictionaryRepresentation().contains { key, value in
+			guard key != ownKey, key.hasPrefix(userDefaultsPrefix), let json = value as? String else { return false }
+			return (try? JSONDecoder().decode(Shortcut.self, from: Data(json.utf8))) == shortcut
 		}
+	}
 
-		if let oldShortcut = getShortcut(for: name) {
-			unregister(oldShortcut)
+	private static func userDefaultsSet(name: Name, shortcut: Shortcut) -> Bool {
+		guard !isAssignedToAnotherName(shortcut, excluding: name),
+		      let encoded = try? JSONEncoder().encode(shortcut).string,
+		      register(shortcut, for: name) else { return false }
+
+		if let previous = getShortcut(for: name), previous != shortcut {
+			unregister(previous, for: name)
 		}
-
-		register(shortcut)
 		UserDefaults.standard.set(encoded, forKey: userDefaultsKey(for: name))
 		userDefaultsDidChange(name: name)
+		return true
 	}
 
 	static func userDefaultsRemove(name: Name) {
@@ -320,7 +347,7 @@ public enum SnapFlowKit {
 		}
 
 		UserDefaults.standard.set(false, forKey: userDefaultsKey(for: name))
-		unregister(shortcut)
+		unregister(shortcut, for: name)
 		userDefaultsDidChange(name: name)
 	}
 

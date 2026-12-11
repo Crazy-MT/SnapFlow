@@ -4,7 +4,7 @@ import Cocoa
 /// 回车执行、Esc 关闭、失焦自动消失。仿 `SearchWindowController` 实现。
 final class PasteFlowWindowController: NSWindowController, NSWindowDelegate {
 	private let type: PasteFlowType
-	private let onClose: () -> Void
+	private let onClose: (PasteFlowWindowController) -> Void
 	private var keyDownMonitor: Any?
 	private var isClosing = false
 	private var actions: [PasteFlowActionButton] = []
@@ -14,7 +14,9 @@ final class PasteFlowWindowController: NSWindowController, NSWindowDelegate {
 		return window.isVisible && !isClosing
 	}
 
-	init(type: PasteFlowType, onClose: @escaping () -> Void) {
+	init?(type: PasteFlowType, sourceText: String, onClose: @escaping (PasteFlowWindowController) -> Void) {
+		let enabledActions = Self.actionButtons(for: type, sourceText: sourceText.trimmingCharacters(in: .whitespacesAndNewlines)).filter { $0.action.isEnabled() }
+		guard !enabledActions.isEmpty else { return nil }
 		self.type = type
 		self.onClose = onClose
 
@@ -41,7 +43,7 @@ final class PasteFlowWindowController: NSWindowController, NSWindowDelegate {
 		super.init(window: window)
 
 		window.delegate = self
-		self.actions = Self.actionButtons(for: type)
+		self.actions = enabledActions
 		setupContentView()
 	}
 
@@ -214,7 +216,7 @@ final class PasteFlowWindowController: NSWindowController, NSWindowDelegate {
 		contentView.addSubview(buttonRow)
 
 		for (index, action) in actions.enumerated() {
-			let button = NSButton(title: action.title, target: self, action: #selector(actionButtonTapped(_:)))
+			let button = NSButton(title: action.action.title, target: self, action: #selector(actionButtonTapped(_:)))
 			button.tag = index
 			button.bezelStyle = .rounded
 			if index == 0 {
@@ -284,7 +286,7 @@ final class PasteFlowWindowController: NSWindowController, NSWindowDelegate {
 			NSEvent.removeMonitor(keyDownMonitor)
 			self.keyDownMonitor = nil
 		}
-		onClose()
+		onClose(self)
 	}
 
 	func windowDidResignKey(_ notification: Notification) {
@@ -295,7 +297,7 @@ final class PasteFlowWindowController: NSWindowController, NSWindowDelegate {
 // MARK: - 动作定义
 
 private struct PasteFlowActionButton {
-	let title: String
+	let action: PasteFlowAction
 	let handler: () -> Void
 }
 
@@ -327,7 +329,7 @@ private extension PasteFlowWindowController {
 		case let .dateTime(date): return dateFormatter.string(from: date)
 		case let .timestamp(_, formatted): return formatted
 		case let .json(pretty): return pretty
-		case let .math(expression, result): return "\(expression) = \(formatNumber(result))"
+		case let .math(expression, result): return "\(expression) = \(QuickSearchCalculator.formatted(result))"
 		case let .tracking(value): return value
 		}
 	}
@@ -339,62 +341,65 @@ private extension PasteFlowWindowController {
 		return formatter
 	}
 
-	static func formatNumber(_ value: Double) -> String {
-		if value == value.rounded() {
-			return String(Int(value))
-		}
-		return String(value)
-	}
-
-	static func actionButtons(for type: PasteFlowType) -> [PasteFlowActionButton] {
+	static func actionButtons(for type: PasteFlowType, sourceText: String) -> [PasteFlowActionButton] {
 		switch type {
 		case let .url(url):
-			return [PasteFlowActionButton(title: "在浏览器打开") { NSWorkspace.shared.open(url) }]
+			return [PasteFlowActionButton(action: .openURL) { NSWorkspace.shared.open(url) }]
 
 		case let .email(value):
-			return [PasteFlowActionButton(title: "撰写邮件") {
+			return [PasteFlowActionButton(action: .composeEmail) {
 				if let url = URL(string: "mailto:\(value)") { NSWorkspace.shared.open(url) }
 			}]
 
 		case let .phone(value):
 			let digits = value.filter { $0.isNumber || $0 == "+" }
-			return [PasteFlowActionButton(title: "拨打") {
+			return [PasteFlowActionButton(action: .callPhone) {
 				if let url = URL(string: "tel:\(digits)") { NSWorkspace.shared.open(url) }
 			}]
 
 		case let .address(value):
-			return [PasteFlowActionButton(title: "在地图打开") { openInMaps(query: value) }]
+			return [PasteFlowActionButton(action: .openMap) { openInMaps(query: value) }]
 
 		case let .ipAddress(value):
-			return [PasteFlowActionButton(title: "复制 IP") { copyToPasteboard(value) }]
+			return [PasteFlowActionButton(action: .copyIP) { copyToPasteboard(value) }]
 
 		case let .color(color):
 			return [
-				PasteFlowActionButton(title: "复制 HEX") { copyToPasteboard(color.hex) },
-				PasteFlowActionButton(title: "复制 RGB") { copyToPasteboard(color.rgbString) }
+				PasteFlowActionButton(action: .copyHEX) { copyToPasteboard(color.hex) },
+				PasteFlowActionButton(action: .copyRGB) { copyToPasteboard(color.rgbString) }
 			]
 
-		case .dateTime:
-			return [PasteFlowActionButton(title: "添加到日历") {
-				if let url = URL(string: "ical://") { NSWorkspace.shared.open(url) }
+		case let .dateTime(date):
+			return [PasteFlowActionButton(action: .addCalendar) {
+				let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".ics")
+				do {
+					let contents = CalendarEventDraft.contents(for: date, allDay: !sourceText.contains(":") && !sourceText.uppercased().contains("T"))
+					try contents.write(to: url, atomically: true, encoding: .utf8)
+					guard NSWorkspace.shared.open(url) else { throw CocoaError(.fileReadUnknown) }
+				} catch {
+					NSAlert(error: error).runModal()
+				}
 			}]
 
 		case let .timestamp(_, formatted):
-			return [PasteFlowActionButton(title: "复制日期") { copyToPasteboard(formatted) }]
+			var buttons = [PasteFlowActionButton(action: .copyDate) { copyToPasteboard(formatted) }]
+			if sourceText.count == 13 { buttons.append(trackingButton(sourceText)) }
+			return buttons
 
 		case let .json(pretty):
-			return [PasteFlowActionButton(title: "复制格式化 JSON") { copyToPasteboard(pretty) }]
+			return [PasteFlowActionButton(action: .copyJSON) { copyToPasteboard(pretty) }]
 
 		case let .math(_, result):
-			return [PasteFlowActionButton(title: "复制结果") { copyToPasteboard(formatNumber(result)) }]
+			return [PasteFlowActionButton(action: .copyResult) { copyToPasteboard(QuickSearchCalculator.formatted(result)) }]
 
 		case let .tracking(value):
-			return [PasteFlowActionButton(title: "追踪物流") {
-				let encoded = value.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? value
-				if let url = URL(string: "https://www.google.com/search?q=\(encoded)") {
-					NSWorkspace.shared.open(url)
-				}
-			}]
+			return [trackingButton(value)]
+		}
+	}
+
+	static func trackingButton(_ value: String) -> PasteFlowActionButton {
+		PasteFlowActionButton(action: .trackPackage) {
+			if let url = SearchEngine.google.searchURL(for: value) { NSWorkspace.shared.open(url) }
 		}
 	}
 

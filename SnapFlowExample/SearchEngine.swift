@@ -193,10 +193,12 @@ enum QuickSearchCalculator {
 
 		var parser = Parser(expression)
 		guard let value = parser.parse(), value.isFinite else { return nil }
-		if abs(value.rounded() - value) < 0.000000001 {
-			return "\(Int(value.rounded()))"
-		}
-		return "\(value)"
+		return formatted(value)
+	}
+
+	static func formatted(_ value: Double) -> String {
+		if let integer = Int(exactly: value) { return String(integer) }
+		return String(value)
 	}
 
 	private struct Parser {
