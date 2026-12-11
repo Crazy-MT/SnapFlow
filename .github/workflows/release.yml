@@ -31,10 +31,12 @@ jobs:
         with:
           xcode-version: latest-stable
 
-      - name: Import release signing identity
+      - name: Import release signing identities
         env:
           CERTIFICATE: ${{ secrets.MACOS_SIGNING_CERTIFICATE_P12_BASE64 }}
           CERTIFICATE_PASSWORD: ${{ secrets.MACOS_SIGNING_CERTIFICATE_PASSWORD }}
+          INSTALLER_CERTIFICATE: ${{ secrets.MACOS_INSTALLER_CERTIFICATE_P12_BASE64 }}
+          INSTALLER_PASSWORD: ${{ secrets.MACOS_INSTALLER_CERTIFICATE_PASSWORD }}
         run: |
           set -euo pipefail
           : "${CERTIFICATE:?Configure the Developer ID Application certificate for SnapFlow releases}"
@@ -47,6 +49,8 @@ jobs:
           trap 'rm -f "$p12"' EXIT
           printf '%s' "$CERTIFICATE" | base64 -D > "$p12"
           security import "$p12" -k "$keychain" -P "$CERTIFICATE_PASSWORD" -T /usr/bin/codesign
+          printf '%s' "${INSTALLER_CERTIFICATE:?Missing Developer ID Installer identity}" | base64 -D > "$p12"
+          security import "$p12" -k "$keychain" -P "$INSTALLER_PASSWORD" -T /usr/bin/productbuild
           security set-key-partition-list -S apple-tool:,apple: -s -k "$password" "$keychain" >/dev/null
           security list-keychains -d user -s "$keychain" "$HOME/Library/Keychains/login.keychain-db"
 
@@ -67,6 +71,8 @@ jobs:
             CODE_SIGN_STYLE=Manual \
             CODE_SIGN_IDENTITY="Developer ID Application" \
             CODE_SIGNING_ALLOWED=YES \
+            ENABLE_HARDENED_RUNTIME=YES \
+            OTHER_CODE_SIGN_FLAGS="--timestamp" \
             DEVELOPMENT_TEAM=5QA8A4XUL8 \
             PROVISIONING_PROFILE_SPECIFIER="" \
             SKIP_INSTALL=NO
@@ -84,9 +90,36 @@ jobs:
           codesign --verify -R='anchor apple generic and identifier "com.creazymt.snapflow" and certificate leaf[subject.OU] = "5QA8A4XUL8" and certificate leaf[field.1.2.840.113635.100.6.1.13] exists' "$APP_PATH"
           mkdir -p "$EXPORT_PATH"
           productbuild \
+            --sign "Developer ID Installer: tong mao (5QA8A4XUL8)" \
+            --timestamp \
             --component "$APP_PATH" \
             /Applications \
             "$PKG_PATH"
+
+      - name: Notarize and verify installer
+        env:
+          APPLE_ID: ${{ secrets.MACOS_NOTARY_APPLE_ID }}
+          APP_PASSWORD: ${{ secrets.MACOS_NOTARY_APP_PASSWORD }}
+          PKG_PATH: ${{ runner.temp }}/SnapFlow-release/SnapFlow-${{ env.RELEASE_TAG }}.pkg
+        run: |
+          set -euo pipefail
+          pkgutil --check-signature "$PKG_PATH"
+          profile=SnapFlow-Release
+          xcrun notarytool store-credentials "$profile" \
+            --apple-id "${APPLE_ID:?Missing notarization Apple ID}" \
+            --password "${APP_PASSWORD:?Missing notarization app-specific password}" \
+            --team-id 5QA8A4XUL8 --keychain "$RUNNER_TEMP/snapflow-release.keychain-db"
+          auth=(--keychain-profile "$profile" --keychain "$RUNNER_TEMP/snapflow-release.keychain-db")
+          result="$RUNNER_TEMP/notarization.json"
+          xcrun notarytool submit "$PKG_PATH" "${auth[@]}" --wait --output-format json > "$result"
+          cat "$result"
+          if ! jq -e '.status == "Accepted"' "$result" >/dev/null; then
+            xcrun notarytool log "$(jq -r .id "$result")" "${auth[@]}"
+            exit 1
+          fi
+          xcrun stapler staple "$PKG_PATH"
+          xcrun stapler validate "$PKG_PATH"
+          spctl --assess --type install --verbose=4 "$PKG_PATH"
 
       - name: Publish GitHub Release
         uses: softprops/action-gh-release@v2
