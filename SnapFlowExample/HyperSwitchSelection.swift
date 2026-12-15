@@ -33,3 +33,22 @@ struct HyperSwitchWindowIdentity {
 		return match
 	}
 }
+
+struct HyperSwitchLayout {
+	static let cardSize = NSSize(width: 236, height: 182)
+	static let spacing: CGFloat = 12
+	let columns: Int
+	let size: NSSize
+
+	init(count: Int, maxWidth: CGFloat) {
+		let items = max(1, count)
+		let stride = Self.cardSize.width + Self.spacing
+		let capacity = max(1, Int((maxWidth + Self.spacing) / stride))
+		let rows = (items + capacity - 1) / capacity
+		columns = (items + rows - 1) / rows
+		size = NSSize(
+			width: min(maxWidth, CGFloat(columns) * stride - Self.spacing),
+			height: CGFloat(rows) * (Self.cardSize.height + Self.spacing) - Self.spacing
+		)
+	}
+}

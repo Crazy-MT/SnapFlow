@@ -874,6 +874,105 @@ final class KeyableWindow: NSWindow {
 	override var canBecomeMain: Bool { true }
 }
 
+// Keep the glass and its rounded shadow inside a transparent, borderless window.
+final class FloatingPanelView: NSView {
+	static let padding: CGFloat = 28
+	private let cornerRadius: CGFloat = 22
+
+	init(content: NSView) {
+		super.init(frame: .zero)
+		let surface = makeSurface(content)
+		surface.translatesAutoresizingMaskIntoConstraints = false
+		addSubview(surface)
+		NSLayoutConstraint.activate([
+			surface.leadingAnchor.constraint(equalTo: leadingAnchor, constant: Self.padding),
+			surface.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -Self.padding),
+			surface.topAnchor.constraint(equalTo: topAnchor, constant: Self.padding),
+			surface.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -Self.padding)
+		])
+	}
+
+	required init?(coder: NSCoder) {
+		fatalError("init(coder:) has not been implemented")
+	}
+
+	private func makeSurface(_ content: NSView) -> NSView {
+		let surface: NSView
+		if #available(macOS 26.0, *) {
+			let glass = NSGlassEffectView()
+			glass.cornerRadius = cornerRadius
+			glass.clipsToBounds = true
+			glass.contentView = content
+			surface = glass
+		} else {
+			let effect = NSVisualEffectView()
+			effect.state = .active
+			effect.blendingMode = .behindWindow
+			effect.material = .popover
+			effect.wantsLayer = true
+			effect.layer?.cornerRadius = cornerRadius
+			effect.layer?.masksToBounds = true
+			effect.layer?.borderWidth = 1
+			effect.layer?.borderColor = NSColor.white.withAlphaComponent(0.22).cgColor
+			effect.addSubview(content)
+			surface = effect
+		}
+		content.translatesAutoresizingMaskIntoConstraints = false
+		NSLayoutConstraint.activate([
+			content.leadingAnchor.constraint(equalTo: surface.leadingAnchor),
+			content.trailingAnchor.constraint(equalTo: surface.trailingAnchor),
+			content.topAnchor.constraint(equalTo: surface.topAnchor),
+			content.bottomAnchor.constraint(equalTo: surface.bottomAnchor)
+		])
+		return surface
+	}
+
+	override func draw(_ dirtyRect: NSRect) {
+		super.draw(dirtyRect)
+		let path = NSBezierPath(
+			roundedRect: bounds.insetBy(dx: Self.padding, dy: Self.padding),
+			xRadius: cornerRadius,
+			yRadius: cornerRadius
+		)
+		NSGraphicsContext.saveGraphicsState()
+		let shadow = NSShadow()
+		shadow.shadowColor = NSColor.black.withAlphaComponent(0.38)
+		shadow.shadowBlurRadius = 18
+		shadow.shadowOffset = NSSize(width: 0, height: -6)
+		shadow.set()
+		NSColor.black.setFill()
+		path.fill()
+		NSGraphicsContext.restoreGraphicsState()
+		NSGraphicsContext.saveGraphicsState()
+		NSGraphicsContext.current?.compositingOperation = .clear
+		path.fill()
+		NSGraphicsContext.restoreGraphicsState()
+	}
+}
+
+private final class SearchResultButton: NSButton {
+	override func draw(_ dirtyRect: NSRect) {
+		if state == .on || isHighlighted {
+			NSColor.controlAccentColor.withAlphaComponent(isHighlighted ? 0.26 : 0.15).setFill()
+			NSBezierPath(roundedRect: bounds, xRadius: 11, yRadius: 11).fill()
+		}
+		let iconRect = NSRect(x: 10, y: bounds.midY - 13, width: 26, height: 26)
+		if let image {
+			let rect = image.isTemplate ? iconRect.insetBy(dx: 4, dy: 4) : iconRect
+			image.draw(in: rect, from: .zero, operation: .sourceOver, fraction: 1, respectFlipped: true, hints: nil)
+		}
+		let style = NSMutableParagraphStyle()
+		style.lineBreakMode = .byTruncatingTail
+		let font = NSFont.systemFont(ofSize: 14, weight: .medium)
+		let textRect = NSRect(x: 46, y: bounds.midY - 9, width: max(0, bounds.width - 88), height: 19)
+		(title as NSString).draw(in: textRect, withAttributes: [.font: font, .foregroundColor: NSColor.labelColor, .paragraphStyle: style])
+		if state == .on {
+			("↩" as NSString).draw(at: NSPoint(x: bounds.width - 28, y: bounds.midY - 10),
+				withAttributes: [.font: NSFont.systemFont(ofSize: 16), .foregroundColor: NSColor.controlAccentColor])
+		}
+	}
+}
+
 class SearchWindowController: NSWindowController, NSWindowDelegate {
 	private let onSearch: (String) -> Void
 	private let onClose: () -> Void
@@ -886,10 +985,11 @@ class SearchWindowController: NSWindowController, NSWindowDelegate {
 	private lazy var installedApplications = ApplicationSearchResult.installedApplications()
 	private var keyDownMonitor: Any?
 	private var isClosing = false
-	private weak var backgroundView: NSVisualEffectView?
-	private let collapsedHeight: CGFloat = 86
-	private let expandedHeight: CGFloat = 308
-	
+	private let hintLabel = NSTextField(labelWithString: "")
+	private var searchAction = "搜索"
+	private static let collapsedHeight: CGFloat = 104 + 2 * FloatingPanelView.padding
+	private static let resultHeight: CGFloat = 42
+
 	var isVisible: Bool {
 		guard let window else { return false }
 		return window.isVisible && !isClosing
@@ -899,7 +999,7 @@ class SearchWindowController: NSWindowController, NSWindowDelegate {
 		self.onSearch = onSearch
 		self.onClose = onClose
 		let window = KeyableWindow(
-			contentRect: CGRect(x: 0, y: 0, width: 760, height: 86),
+			contentRect: CGRect(x: 0, y: 0, width: 680 + 2 * FloatingPanelView.padding, height: Self.collapsedHeight),
 			styleMask: [.borderless],
 			backing: .buffered,
 			defer: false
@@ -910,7 +1010,7 @@ class SearchWindowController: NSWindowController, NSWindowDelegate {
 		window.level = .floating
 		window.isOpaque = false
 		window.backgroundColor = .clear
-		window.hasShadow = true
+		window.hasShadow = false
 		window.collectionBehavior = [.canJoinAllSpaces, .transient, .ignoresCycle]
 		super.init(window: window)
 		
@@ -925,25 +1025,9 @@ class SearchWindowController: NSWindowController, NSWindowDelegate {
 	private func setupContentView() {
 		guard let window else { return }
 		
-		let rootView = NSView()
-		
-		let backgroundView = NSVisualEffectView()
-		backgroundView.translatesAutoresizingMaskIntoConstraints = false
-		backgroundView.state = .active
-		backgroundView.blendingMode = .behindWindow
-		backgroundView.material = .hudWindow
-		backgroundView.wantsLayer = true
-		backgroundView.layer?.cornerRadius = 16
-		backgroundView.layer?.borderWidth = 1
-		backgroundView.layer?.borderColor = NSColor.separatorColor.withAlphaComponent(0.35).cgColor
-		backgroundView.layer?.masksToBounds = true
-		self.backgroundView = backgroundView
-		rootView.addSubview(backgroundView)
-		
 		let contentView = NSView()
-		contentView.translatesAutoresizingMaskIntoConstraints = false
-		backgroundView.addSubview(contentView)
-		
+		window.contentView = FloatingPanelView(content: contentView)
+
 		let row = NSStackView()
 		row.translatesAutoresizingMaskIntoConstraints = false
 		row.orientation = .horizontal
@@ -971,8 +1055,10 @@ class SearchWindowController: NSWindowController, NSWindowDelegate {
 		
 		let searchField = NSSearchField()
 		searchField.translatesAutoresizingMaskIntoConstraints = false
-		searchField.placeholderString = "搜索…（pub xxx / github xxx / 直接回车）"
-		searchField.font = NSFont.systemFont(ofSize: 18, weight: .medium)
+		searchField.placeholderString = "搜索应用、网页或输入算式"
+		searchField.font = NSFont.systemFont(ofSize: 21)
+		searchField.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+		searchField.setContentHuggingPriority(.defaultLow, for: .horizontal)
 		searchField.focusRingType = .none
 		searchField.isBezeled = false
 		searchField.isBordered = false
@@ -988,55 +1074,60 @@ class SearchWindowController: NSWindowController, NSWindowDelegate {
 			searchEnginePopUpButton.lastItem?.representedObject = searchEngine.rawValue
 		}
 		searchEnginePopUpButton.selectItem(withTitle: SearchEngine.saved.title)
+		searchEnginePopUpButton.setContentHuggingPriority(.required, for: .horizontal)
+		searchEnginePopUpButton.setContentCompressionResistancePriority(.required, for: .horizontal)
 		searchEnginePopUpButton.target = self
 		searchEnginePopUpButton.action = #selector(searchEngineChanged)
 		self.searchEnginePopUpButton = searchEnginePopUpButton
 		row.addArrangedSubview(searchEnginePopUpButton)
 		
-		let hintLabel = NSTextField(labelWithString: "⏎ 搜索    Esc 关闭")
+		let divider = NSBox()
+		divider.boxType = .separator
+		divider.translatesAutoresizingMaskIntoConstraints = false
+		contentView.addSubview(divider)
+
 		hintLabel.translatesAutoresizingMaskIntoConstraints = false
-		hintLabel.font = NSFont.systemFont(ofSize: 11, weight: .medium)
+		hintLabel.font = .systemFont(ofSize: 12)
 		hintLabel.textColor = .secondaryLabelColor
 		contentView.addSubview(hintLabel)
+
+		let closeHint = NSTextField(labelWithString: "Esc  关闭")
+		closeHint.translatesAutoresizingMaskIntoConstraints = false
+		closeHint.font = .systemFont(ofSize: 12, weight: .medium)
+		closeHint.textColor = .secondaryLabelColor
+		contentView.addSubview(closeHint)
 
 		let applicationResultsStackView = NSStackView()
 		applicationResultsStackView.translatesAutoresizingMaskIntoConstraints = false
 		applicationResultsStackView.orientation = .vertical
 		applicationResultsStackView.alignment = .leading
-		applicationResultsStackView.spacing = 4
-		applicationResultsStackView.isHidden = true
+		applicationResultsStackView.spacing = 2
 		self.applicationResultsStackView = applicationResultsStackView
 		contentView.addSubview(applicationResultsStackView)
-		
-		window.contentView = rootView
+
 		NSLayoutConstraint.activate([
-			backgroundView.leadingAnchor.constraint(equalTo: rootView.leadingAnchor),
-			backgroundView.trailingAnchor.constraint(equalTo: rootView.trailingAnchor),
-			backgroundView.topAnchor.constraint(equalTo: rootView.topAnchor),
-			backgroundView.bottomAnchor.constraint(equalTo: rootView.bottomAnchor),
-			
-			contentView.leadingAnchor.constraint(equalTo: backgroundView.leadingAnchor, constant: 18),
-			contentView.trailingAnchor.constraint(equalTo: backgroundView.trailingAnchor, constant: -18),
-			contentView.topAnchor.constraint(equalTo: backgroundView.topAnchor, constant: 14),
-			contentView.bottomAnchor.constraint(equalTo: backgroundView.bottomAnchor, constant: -12),
-			
-			row.leadingAnchor.constraint(equalTo: contentView.leadingAnchor),
-			row.trailingAnchor.constraint(equalTo: contentView.trailingAnchor),
+			row.leadingAnchor.constraint(equalTo: contentView.leadingAnchor, constant: 20),
+			row.trailingAnchor.constraint(equalTo: contentView.trailingAnchor, constant: -18),
 			row.topAnchor.constraint(equalTo: contentView.topAnchor),
-			
-			hintLabel.leadingAnchor.constraint(equalTo: contentView.leadingAnchor, constant: 32),
-			hintLabel.topAnchor.constraint(equalTo: row.bottomAnchor, constant: 6),
-			applicationResultsStackView.leadingAnchor.constraint(equalTo: contentView.leadingAnchor, constant: 32),
-			applicationResultsStackView.trailingAnchor.constraint(equalTo: contentView.trailingAnchor),
-			applicationResultsStackView.topAnchor.constraint(equalTo: hintLabel.bottomAnchor, constant: 10),
-			applicationResultsStackView.bottomAnchor.constraint(lessThanOrEqualTo: contentView.bottomAnchor)
+			row.heightAnchor.constraint(equalToConstant: 64),
+			divider.leadingAnchor.constraint(equalTo: contentView.leadingAnchor, constant: 16),
+			divider.trailingAnchor.constraint(equalTo: contentView.trailingAnchor, constant: -16),
+			divider.centerYAnchor.constraint(equalTo: row.bottomAnchor),
+
+			applicationResultsStackView.leadingAnchor.constraint(equalTo: contentView.leadingAnchor, constant: 10),
+			applicationResultsStackView.trailingAnchor.constraint(equalTo: contentView.trailingAnchor, constant: -10),
+			applicationResultsStackView.topAnchor.constraint(equalTo: row.bottomAnchor, constant: 8),
+
+			hintLabel.leadingAnchor.constraint(equalTo: row.leadingAnchor),
+			hintLabel.centerYAnchor.constraint(equalTo: contentView.bottomAnchor, constant: -20),
+			closeHint.trailingAnchor.constraint(equalTo: row.trailingAnchor),
+			closeHint.centerYAnchor.constraint(equalTo: hintLabel.centerYAnchor)
 		])
-		
+
 		if let cell = searchField.cell as? NSSearchFieldCell {
-			cell.searchButtonCell?.isTransparent = true
-			cell.cancelButtonCell?.isTransparent = true
+			cell.searchButtonCell = nil
 		}
-		
+
 		keyDownMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
 			if event.keyCode == 53 {
 				self?.closeWindow()
@@ -1069,6 +1160,8 @@ class SearchWindowController: NSWindowController, NSWindowDelegate {
 		}
 
 		SearchEngine.saved = searchEngine
+		updateApplicationResults(for: searchField?.stringValue ?? "")
+		window?.makeFirstResponder(searchField)
 	}
 	
 	func show() {
@@ -1130,43 +1223,37 @@ class SearchWindowController: NSWindowController, NSWindowDelegate {
 		applicationResultButtons = applicationSearchResults.enumerated().map { index, result in
 			let button = makeResultButton(title: result.name, tag: index, action: #selector(openApplicationResult(_:)))
 			let icon = NSWorkspace.shared.icon(forFile: result.url.path)
-			icon.size = NSSize(width: 18, height: 18)
+			icon.size = NSSize(width: 26, height: 26)
 			button.image = icon
-			applicationResultsStackView?.addArrangedSubview(button)
 			return button
 		}
 		if !trimmedQuery.isEmpty {
-			let button = makeResultButton(
-				title: "\(SearchEngine.saved.title) 搜索 \"\(trimmedQuery)\"",
-				tag: applicationSearchResults.count,
-				action: #selector(searchInBrowser)
-			)
+			let result = SearchEngine.saved.actionPreview(for: trimmedQuery)
+			searchAction = result.action
+			let button = makeResultButton(title: result.title, tag: applicationSearchResults.count, action: #selector(searchInBrowser))
 			if #available(macOS 11.0, *) {
-				button.image = NSImage(systemSymbolName: "magnifyingglass", accessibilityDescription: nil)
+				button.image = NSImage(systemSymbolName: result.symbol, accessibilityDescription: nil)
 			}
-			applicationResultsStackView?.addArrangedSubview(button)
 			applicationResultButtons.append(button)
 		}
-		applicationResultsStackView?.isHidden = resultCount == 0
+		if let stack = applicationResultsStackView {
+			for button in applicationResultButtons {
+				stack.addArrangedSubview(button)
+				button.widthAnchor.constraint(equalTo: stack.widthAnchor).isActive = true
+			}
+			stack.isHidden = resultCount == 0
+		}
 		updateApplicationSelection()
-		resizeWindow(expanded: resultCount > 0)
+		resizeWindow()
 	}
 
 	private func makeResultButton(title: String, tag: Int, action: Selector) -> NSButton {
-		let button = NSButton(title: title, target: self, action: action)
+		let button = SearchResultButton(title: title, target: self, action: action)
 		button.translatesAutoresizingMaskIntoConstraints = false
 		button.tag = tag
 		button.isBordered = false
-		button.alignment = .left
-		button.font = NSFont.systemFont(ofSize: 13, weight: .medium)
-		button.imagePosition = .imageLeading
-		button.wantsLayer = true
-		button.layer?.cornerRadius = 6
-		button.contentTintColor = .labelColor
-		NSLayoutConstraint.activate([
-			button.heightAnchor.constraint(equalToConstant: 28),
-			button.widthAnchor.constraint(equalToConstant: 690)
-		])
+		button.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+		button.heightAnchor.constraint(equalToConstant: Self.resultHeight).isActive = true
 		return button
 	}
 
@@ -1177,10 +1264,14 @@ class SearchWindowController: NSWindowController, NSWindowDelegate {
 	}
 
 	private func updateApplicationSelection() {
+		if resultCount == 0 {
+			hintLabel.stringValue = "快捷搜索    pub 软件包名    ·    github 仓库名"
+		} else {
+			let action = selectedApplicationIndex < applicationSearchResults.count ? "打开应用" : searchAction
+			hintLabel.stringValue = (resultCount > 1 ? "↑ ↓  选择结果      " : "") + "↩  " + action
+		}
 		for (index, button) in applicationResultButtons.enumerated() {
-			button.layer?.backgroundColor = index == selectedApplicationIndex
-				? NSColor.controlAccentColor.withAlphaComponent(0.22).cgColor
-				: NSColor.clear.cgColor
+			button.state = index == selectedApplicationIndex ? .on : .off
 		}
 	}
 
@@ -1219,24 +1310,20 @@ class SearchWindowController: NSWindowController, NSWindowDelegate {
 		closeWindow()
 	}
 
-	private func resizeWindow(expanded: Bool) {
-		guard let window else { return }
-		let targetHeight = expanded ? expandedHeight : collapsedHeight
+	private func resizeWindow() {
+		guard let window, let stack = applicationResultsStackView else { return }
+		let rows = CGFloat(resultCount) * (Self.resultHeight + stack.spacing)
+		let targetHeight = Self.collapsedHeight + (resultCount == 0 ? 0 : rows + 8 - stack.spacing)
 		guard abs(window.frame.height - targetHeight) > 0.5 else { return }
 		var frame = window.frame
 		frame.origin.y += frame.height - targetHeight
 		frame.size.height = targetHeight
-		window.setFrame(frame, display: true, animate: true)
+		window.setFrame(frame, display: true, animate: false)
 	}
 }
 
 extension SearchWindowController: NSSearchFieldDelegate {
-	func controlTextDidBeginEditing(_ obj: Notification) {
-		backgroundView?.layer?.borderColor = NSColor.controlAccentColor.withAlphaComponent(0.7).cgColor
-	}
-	
 	func controlTextDidEndEditing(_ obj: Notification) {
-		backgroundView?.layer?.borderColor = NSColor.separatorColor.withAlphaComponent(0.35).cgColor
 		if resultCount > 0 {
 			return
 		}

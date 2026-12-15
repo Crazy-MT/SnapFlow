@@ -164,6 +164,16 @@ enum SearchEngine: String, CaseIterable {
 		}
 	}
 
+	func actionPreview(for query: String) -> (title: String, symbol: String, action: String) {
+		if let value = QuickSearchCalculator.result(for: query) {
+			return ("= " + value + "    ·    复制结果", "plus.forwardslash.minus", "复制结果")
+		}
+		for (prefix, site) in [("pub ", "pub.dev"), ("github ", "GitHub")] where query.hasPrefix(prefix) {
+			return ("在 " + site + " 搜索“" + query.dropFirst(prefix.count).trimmingCharacters(in: .whitespaces) + "”", "globe", "搜索")
+		}
+		return ("在 " + title + " 搜索“" + query + "”", "globe", "搜索")
+	}
+
 	func searchURL(for query: String) -> URL? {
 		var components = URLComponents()
 		components.scheme = "https"

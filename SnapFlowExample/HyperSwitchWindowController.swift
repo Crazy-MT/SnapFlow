@@ -171,10 +171,9 @@ final class HyperSwitchWindowController: NSWindowController, NSWindowDelegate {
 	private var gridView: HyperSwitchGridView?
 	private var gridHeightConstraint: NSLayoutConstraint?
 	private var rowViews = [NSView]()
-        private static let cardSize = NSSize(width: 240, height: 196)
-	private static let cardSpacing: CGFloat = 14
-        private static let initialWindowSize = NSSize(width: 720, height: 390)
-        private static let windowHorizontalChrome: CGFloat = 96
+	private let positionLabel = NSTextField(labelWithString: "")
+	private static let initialWindowSize = NSSize(width: 720, height: 390)
+	private static let windowHorizontalChrome: CGFloat = 40 + 2 * FloatingPanelView.padding
 
 	var isVisible: Bool {
 		guard let window else { return false }
@@ -256,59 +255,27 @@ final class HyperSwitchWindowController: NSWindowController, NSWindowDelegate {
 		guard let window else { return }
 
 		let contentView = NSView()
-		contentView.translatesAutoresizingMaskIntoConstraints = false
-		let rootView = NSView()
-		rootView.wantsLayer = true
-		rootView.layer?.backgroundColor = NSColor.clear.cgColor
-		let shadowView = HyperSwitchShadowView(cornerRadius: 24, padding: 28)
-		shadowView.translatesAutoresizingMaskIntoConstraints = false
-		let backgroundView: NSView
-		let shadowPadding: CGFloat = 28
-
-		if #available(macOS 26.0, *) {
-			let glassView = NSGlassEffectView()
-			glassView.translatesAutoresizingMaskIntoConstraints = false
-			glassView.style = .regular
-			glassView.cornerRadius = 24
-			glassView.clipsToBounds = true
-                        glassView.tintColor = NSColor.windowBackgroundColor.withAlphaComponent(0.10)
-			glassView.contentView = contentView
-			backgroundView = glassView
-		} else {
-			let visualEffectView = NSVisualEffectView()
-			visualEffectView.translatesAutoresizingMaskIntoConstraints = false
-			visualEffectView.state = .active
-			visualEffectView.blendingMode = .behindWindow
-                        visualEffectView.material = .popover
-			visualEffectView.wantsLayer = true
-			visualEffectView.layer?.cornerRadius = 24
-			visualEffectView.layer?.borderWidth = 1
-                        visualEffectView.layer?.borderColor = NSColor.white.withAlphaComponent(0.22).cgColor
-			visualEffectView.layer?.masksToBounds = true
-			visualEffectView.addSubview(contentView)
-			backgroundView = visualEffectView
-		}
-		rootView.addSubview(shadowView)
-		rootView.addSubview(backgroundView)
-
 		let titleLabel = NSTextField(labelWithString: "窗口切换")
 		titleLabel.translatesAutoresizingMaskIntoConstraints = false
 		titleLabel.font = NSFont.systemFont(ofSize: 18, weight: .semibold)
 		contentView.addSubview(titleLabel)
 
-		let hintLabel = NSTextField(labelWithString: "按住 Option，Tab 选择，松开切换    Esc 关闭")
+		positionLabel.translatesAutoresizingMaskIntoConstraints = false
+		positionLabel.font = .monospacedDigitSystemFont(ofSize: 13, weight: .medium)
+		positionLabel.textColor = .secondaryLabelColor
+		contentView.addSubview(positionLabel)
+
+		let hintLabel = NSTextField(labelWithString: "")
 		hintLabel.translatesAutoresizingMaskIntoConstraints = false
-		hintLabel.font = NSFont.systemFont(ofSize: 11, weight: .medium)
+		hintLabel.font = .systemFont(ofSize: 12)
 		hintLabel.textColor = .secondaryLabelColor
+		hintLabel.lineBreakMode = .byTruncatingTail
 		self.hintLabel = hintLabel
 		contentView.addSubview(hintLabel)
 
-		let gridView = HyperSwitchGridView(
-			cardSize: Self.cardSize,
-			spacing: Self.cardSpacing
-		)
+		let gridView = HyperSwitchGridView()
 		gridView.translatesAutoresizingMaskIntoConstraints = false
-		let gridHeightConstraint = gridView.heightAnchor.constraint(equalToConstant: Self.cardSize.height)
+		let gridHeightConstraint = gridView.heightAnchor.constraint(equalToConstant: HyperSwitchLayout.cardSize.height)
 		self.gridHeightConstraint = gridHeightConstraint
 		self.gridView = gridView
 
@@ -323,33 +290,20 @@ final class HyperSwitchWindowController: NSWindowController, NSWindowDelegate {
 		self.scrollView = scrollView
 		contentView.addSubview(scrollView)
 
-		window.contentView = rootView
+		window.contentView = FloatingPanelView(content: contentView)
 		NSLayoutConstraint.activate([
-			backgroundView.leadingAnchor.constraint(equalTo: rootView.leadingAnchor, constant: shadowPadding),
-			backgroundView.trailingAnchor.constraint(equalTo: rootView.trailingAnchor, constant: -shadowPadding),
-			backgroundView.topAnchor.constraint(equalTo: rootView.topAnchor, constant: shadowPadding),
-			backgroundView.bottomAnchor.constraint(equalTo: rootView.bottomAnchor, constant: -shadowPadding),
-
-			shadowView.leadingAnchor.constraint(equalTo: rootView.leadingAnchor),
-			shadowView.trailingAnchor.constraint(equalTo: rootView.trailingAnchor),
-			shadowView.topAnchor.constraint(equalTo: rootView.topAnchor),
-			shadowView.bottomAnchor.constraint(equalTo: rootView.bottomAnchor),
-
-			contentView.leadingAnchor.constraint(equalTo: backgroundView.leadingAnchor, constant: 20),
-			contentView.trailingAnchor.constraint(equalTo: backgroundView.trailingAnchor, constant: -20),
-			contentView.topAnchor.constraint(equalTo: backgroundView.topAnchor, constant: 22),
-			contentView.bottomAnchor.constraint(equalTo: backgroundView.bottomAnchor, constant: -18),
-
-			titleLabel.leadingAnchor.constraint(equalTo: contentView.leadingAnchor, constant: 12),
-			titleLabel.topAnchor.constraint(equalTo: contentView.topAnchor, constant: 6),
-
-			hintLabel.trailingAnchor.constraint(equalTo: contentView.trailingAnchor),
+			titleLabel.leadingAnchor.constraint(equalTo: contentView.leadingAnchor, constant: 24),
+			titleLabel.topAnchor.constraint(equalTo: contentView.topAnchor, constant: 17),
+			positionLabel.leadingAnchor.constraint(equalTo: titleLabel.trailingAnchor, constant: 10),
+			positionLabel.centerYAnchor.constraint(equalTo: titleLabel.centerYAnchor),
+			hintLabel.leadingAnchor.constraint(greaterThanOrEqualTo: positionLabel.trailingAnchor, constant: 8),
+			hintLabel.trailingAnchor.constraint(equalTo: contentView.trailingAnchor, constant: -24),
 			hintLabel.centerYAnchor.constraint(equalTo: titleLabel.centerYAnchor),
 
-			scrollView.leadingAnchor.constraint(equalTo: contentView.leadingAnchor),
-			scrollView.trailingAnchor.constraint(equalTo: contentView.trailingAnchor),
+			scrollView.leadingAnchor.constraint(equalTo: contentView.leadingAnchor, constant: 20),
+			scrollView.trailingAnchor.constraint(equalTo: contentView.trailingAnchor, constant: -20),
 			scrollView.topAnchor.constraint(equalTo: titleLabel.bottomAnchor, constant: 14),
-			scrollView.bottomAnchor.constraint(equalTo: contentView.bottomAnchor),
+			scrollView.bottomAnchor.constraint(equalTo: contentView.bottomAnchor, constant: -20),
 
 			gridView.leadingAnchor.constraint(equalTo: scrollView.contentView.leadingAnchor),
 			gridView.trailingAnchor.constraint(equalTo: scrollView.contentView.trailingAnchor),
@@ -396,27 +350,34 @@ final class HyperSwitchWindowController: NSWindowController, NSWindowDelegate {
 		windows = HyperSwitchWindowProvider.visibleWindows()
 		selectedIndex = windows.isEmpty ? -1 : (direction == .backward ? windows.count - 1 : 0)
 		updateHint()
-		rowViews.forEach { $0.removeFromSuperview() }
 		rowViews = windows.enumerated().map(makeRow)
-		gridView?.setCards(rowViews)
 
 		if windows.isEmpty {
 			let emptyLabel = NSTextField(labelWithString: "没有可切换的窗口")
 			emptyLabel.textColor = .secondaryLabelColor
-			rowViews = [emptyLabel]
-			gridView?.setCards(rowViews)
+			emptyLabel.translatesAutoresizingMaskIntoConstraints = false
+			let container = NSView()
+			container.addSubview(emptyLabel)
+			NSLayoutConstraint.activate([
+				emptyLabel.centerXAnchor.constraint(equalTo: container.centerXAnchor),
+				emptyLabel.centerYAnchor.constraint(equalTo: container.centerYAnchor)
+			])
+			rowViews = [container]
 		}
-
+		gridView?.setCards(rowViews)
 		updateDocumentSize()
 		updateSelection()
 	}
 
 	private func updateHint() {
-		let hasSnapshots = windows.contains { $0.snapshot != nil }
-		if !windows.isEmpty, !hasSnapshots, !HyperSwitchWindowProvider.hasScreenCaptureAccess() {
-			hintLabel?.stringValue = "请在系统设置 > 隐私与安全性 > 屏幕录制中允许随取"
+		guard windows.count > 1 else {
+			hintLabel?.stringValue = "Esc  关闭"
+			return
+		}
+		if !windows.contains(where: { $0.snapshot != nil }), !HyperSwitchWindowProvider.hasScreenCaptureAccess() {
+			hintLabel?.stringValue = "允许屏幕录制后可预览窗口"
 		} else {
-			hintLabel?.stringValue = "按住 Command，Tab 选择，松开切换    Esc 关闭"
+			hintLabel?.stringValue = "Tab  选择    松开 ⌘ 切换    Esc  关闭"
 		}
 	}
 
@@ -434,6 +395,7 @@ final class HyperSwitchWindowController: NSWindowController, NSWindowDelegate {
 		let iconView = NSImageView()
 		iconView.translatesAutoresizingMaskIntoConstraints = false
 		iconView.image = item.icon
+		iconView.isHidden = item.snapshot == nil
 		card.contentView.addSubview(iconView)
 
 		let appLabel = NSTextField(labelWithString: item.appName)
@@ -450,23 +412,22 @@ final class HyperSwitchWindowController: NSWindowController, NSWindowDelegate {
 		card.contentView.addSubview(titleLabel)
 
 		NSLayoutConstraint.activate([
-                        preview.leadingAnchor.constraint(equalTo: card.contentView.leadingAnchor, constant: 18),
-                        preview.trailingAnchor.constraint(equalTo: card.contentView.trailingAnchor, constant: -18),
-                        preview.topAnchor.constraint(equalTo: card.contentView.topAnchor, constant: 4),
-                        preview.heightAnchor.constraint(equalTo: preview.widthAnchor, multiplier: 9.0 / 16.0),
+			preview.leadingAnchor.constraint(equalTo: card.contentView.leadingAnchor, constant: 9),
+			preview.trailingAnchor.constraint(equalTo: card.contentView.trailingAnchor, constant: -9),
+			preview.topAnchor.constraint(equalTo: card.contentView.topAnchor, constant: 9),
+			preview.bottomAnchor.constraint(equalTo: card.contentView.bottomAnchor, constant: -53),
 
-                        iconView.leadingAnchor.constraint(equalTo: card.contentView.leadingAnchor, constant: 18),
-                        iconView.topAnchor.constraint(equalTo: preview.bottomAnchor, constant: 8),
-			iconView.widthAnchor.constraint(equalToConstant: 28),
-			iconView.heightAnchor.constraint(equalToConstant: 28),
+			iconView.leadingAnchor.constraint(equalTo: preview.leadingAnchor, constant: 3),
+			iconView.topAnchor.constraint(equalTo: preview.bottomAnchor, constant: 10),
+			iconView.widthAnchor.constraint(equalToConstant: 32),
+			iconView.heightAnchor.constraint(equalToConstant: 32),
 
-			appLabel.leadingAnchor.constraint(equalTo: iconView.trailingAnchor, constant: 8),
-                        appLabel.trailingAnchor.constraint(equalTo: card.contentView.trailingAnchor, constant: -18),
-                        appLabel.centerYAnchor.constraint(equalTo: iconView.centerYAnchor),
-
-                        titleLabel.leadingAnchor.constraint(equalTo: card.contentView.leadingAnchor, constant: 18),
-                        titleLabel.trailingAnchor.constraint(equalTo: card.contentView.trailingAnchor, constant: -18),
-			titleLabel.topAnchor.constraint(equalTo: iconView.bottomAnchor, constant: 8)
+			appLabel.leadingAnchor.constraint(equalTo: iconView.leadingAnchor, constant: item.snapshot == nil ? 0 : 40),
+			appLabel.trailingAnchor.constraint(equalTo: preview.trailingAnchor, constant: -3),
+			appLabel.topAnchor.constraint(equalTo: iconView.topAnchor, constant: -1),
+			titleLabel.leadingAnchor.constraint(equalTo: appLabel.leadingAnchor),
+			titleLabel.trailingAnchor.constraint(equalTo: appLabel.trailingAnchor),
+			titleLabel.topAnchor.constraint(equalTo: appLabel.bottomAnchor, constant: 1)
 		])
 
 		return card
@@ -479,6 +440,7 @@ final class HyperSwitchWindowController: NSWindowController, NSWindowDelegate {
 	}
 
 	private func updateSelection() {
+		positionLabel.stringValue = windows.isEmpty ? "" : "\(selectedIndex + 1) / \(windows.count)"
 		for (index, rowView) in rowViews.enumerated() {
 			(rowView as? HyperSwitchCardView)?.setSelected(index == selectedIndex)
 		}
@@ -501,43 +463,24 @@ final class HyperSwitchWindowController: NSWindowController, NSWindowDelegate {
 	}
 
 	private func updateDocumentSize() {
-		guard let scrollView, let gridView else { return }
-                window?.layoutIfNeeded()
-                let screenWidth = window?.screen?.visibleFrame.width ?? NSScreen.main?.visibleFrame.width ?? 1440
-                let maxWindowWidth = max(420, screenWidth - 80)
-                let maxGridWidth = max(1, maxWindowWidth - Self.windowHorizontalChrome)
-                let width = gridView.preferredWidth(maxWidth: maxGridWidth)
-                let height = gridView.preferredHeight(for: width)
-		gridHeightConstraint?.constant = height
-                resizeWindowToFitGrid(width: width, height: height)
-		gridView.layoutSubtreeIfNeeded()
-	}
-
-        private func resizeWindowToFitGrid(width gridWidth: CGFloat, height gridHeight: CGFloat) {
-		guard let window, let scrollView else { return }
+		guard let window, let scrollView, let gridView else { return }
 		window.layoutIfNeeded()
-
-                let screenWidth = window.screen?.visibleFrame.width ?? NSScreen.main?.visibleFrame.width ?? 1440
-		let screenHeight = window.screen?.visibleFrame.height ?? NSScreen.main?.visibleFrame.height ?? 900
-                let maxWindowWidth = min(screenWidth - 80, 1480)
-		let maxWindowHeight = min(screenHeight - 80, 780)
+		let screen = (window.screen ?? NSScreen.main)?.visibleFrame.size ?? Self.initialWindowSize
+		let maxWidth = min(screen.width - 80, 1480) - Self.windowHorizontalChrome
+		let layout = HyperSwitchLayout(count: windows.count, maxWidth: maxWidth)
+		gridView.columns = layout.columns
+		gridHeightConstraint?.constant = layout.size.height
 		let chromeHeight = window.frame.height - scrollView.frame.height
-                let targetWidth = min(maxWindowWidth, ceil(Self.windowHorizontalChrome + gridWidth))
-		let targetHeight = min(maxWindowHeight, ceil(chromeHeight + gridHeight))
-		scrollView.hasVerticalScroller = gridHeight > scrollView.contentView.bounds.height + 0.5
-                guard
-                        abs(window.frame.width - targetWidth) > 0.5 ||
-                        abs(window.frame.height - targetHeight) > 0.5
-                else {
-                        return
-                }
-
+		let height = min(screen.height - 80, 780, ceil(chromeHeight + layout.size.height))
+		scrollView.hasVerticalScroller = layout.size.height > height - chromeHeight
 		var frame = window.frame
-                frame.origin.x += (frame.width - targetWidth) / 2
-		frame.origin.y += frame.height - targetHeight
-                frame.size.width = targetWidth
-		frame.size.height = targetHeight
+		let width = layout.size.width + Self.windowHorizontalChrome
+		frame.origin.x += (frame.width - width) / 2
+		frame.origin.y += frame.height - height
+		frame.size = NSSize(width: width, height: height)
 		window.setFrame(frame, display: true, animate: false)
+		window.layoutIfNeeded()
+		gridView.layoutSubtreeIfNeeded()
 	}
 
 	private func scrollSelectedCardIntoView() {
@@ -581,21 +524,12 @@ final class HyperSwitchWindowController: NSWindowController, NSWindowDelegate {
 }
 
 final class HyperSwitchGridView: NSView {
-	private let cardSize: NSSize
-	private let spacing: CGFloat
-        private let preferredColumnCount = 7
-        private let leadingInset: CGFloat = 20
+	private let cardSize = HyperSwitchLayout.cardSize
+	private let spacing = HyperSwitchLayout.spacing
+	var columns = 1 {
+		didSet { needsLayout = true }
+	}
 	private var cards = [NSView]()
-
-	init(cardSize: NSSize, spacing: CGFloat) {
-		self.cardSize = cardSize
-		self.spacing = spacing
-		super.init(frame: .zero)
-	}
-
-	required init?(coder: NSCoder) {
-		fatalError("init(coder:) has not been implemented")
-	}
 
 	override var isFlipped: Bool {
 		true
@@ -608,37 +542,18 @@ final class HyperSwitchGridView: NSView {
 		needsLayout = true
 	}
 
-        func preferredWidth(maxWidth: CGFloat) -> CGFloat {
-                let columnCount = min(max(cards.count, 1), preferredColumnCount)
-                let idealWidth = CGFloat(columnCount) * cardSize.width
-                        + CGFloat(max(columnCount - 1, 0)) * spacing
-                        + leadingInset
-                return min(maxWidth, idealWidth)
-        }
-
-	func preferredHeight(for width: CGFloat) -> CGFloat {
-                let itemCount = max(cards.count, 1)
-                let columnCount = min(itemCount, preferredColumnCount)
-		let rowCount = Int(ceil(Double(max(cards.count, 1)) / Double(columnCount)))
-		return CGFloat(rowCount) * cardSize.height + CGFloat(max(rowCount - 1, 0)) * spacing
-	}
-
 	override func layout() {
 		super.layout()
-                let columnCount = min(max(cards.count, 1), preferredColumnCount)
-                let totalSpacing = CGFloat(max(columnCount - 1, 0)) * spacing
-                let availableWidth = max(0, bounds.width - leadingInset)
-                let cardWidth = max(0, (availableWidth - totalSpacing) / CGFloat(columnCount))
+		let stride = (bounds.width + spacing) / CGFloat(columns)
 		for (index, card) in cards.enumerated() {
-			let column = index % columnCount
-			let row = index / columnCount
-                        let itemsInRow = min(columnCount, max(cards.count - row * columnCount, 0))
-                        let rowWidth = CGFloat(itemsInRow) * cardWidth + CGFloat(max(itemsInRow - 1, 0)) * spacing
-                        let rowInset = max(0, (availableWidth - rowWidth) / 2)
+			let column = index % columns
+			let row = index / columns
+			let itemsInRow = min(columns, cards.count - row * columns)
+			let inset = CGFloat(columns - itemsInRow) * stride / 2
 			card.frame = NSRect(
-                                x: leadingInset + rowInset + CGFloat(column) * (cardWidth + spacing),
+				x: inset + CGFloat(column) * stride,
 				y: CGFloat(row) * (cardSize.height + spacing),
-                                width: cardWidth,
+				width: max(0, stride - spacing),
 				height: cardSize.height
 			)
 		}
@@ -650,52 +565,15 @@ final class HyperSwitchCardView: NSView {
 	let contentView = NSView()
 	weak var target: AnyObject?
 	var action: Selector?
-	private weak var glassView: NSView?
+	private var selected = false
 
 	init(index: Int) {
 		self.index = index
 		super.init(frame: .zero)
 		wantsLayer = true
-		layer?.cornerRadius = 14
-		layer?.shadowColor = NSColor.black.cgColor
-		layer?.shadowOpacity = 0
-		layer?.shadowRadius = 10
-		layer?.shadowOffset = CGSize(width: 0, height: -3)
-
-		contentView.translatesAutoresizingMaskIntoConstraints = false
-		if #available(macOS 26.0, *) {
-			let glassView = NSGlassEffectView()
-			glassView.translatesAutoresizingMaskIntoConstraints = false
-				glassView.style = .clear
-				glassView.cornerRadius = 14
-				glassView.clipsToBounds = true
-                                glassView.tintColor = NSColor.white.withAlphaComponent(0.10)
-				glassView.contentView = contentView
-			self.glassView = glassView
-			addSubview(glassView)
-			NSLayoutConstraint.activate([
-				glassView.leadingAnchor.constraint(equalTo: leadingAnchor),
-				glassView.trailingAnchor.constraint(equalTo: trailingAnchor),
-				glassView.topAnchor.constraint(equalTo: topAnchor),
-				glassView.bottomAnchor.constraint(equalTo: bottomAnchor),
-				contentView.leadingAnchor.constraint(equalTo: glassView.leadingAnchor),
-				contentView.trailingAnchor.constraint(equalTo: glassView.trailingAnchor),
-				contentView.topAnchor.constraint(equalTo: glassView.topAnchor),
-				contentView.bottomAnchor.constraint(equalTo: glassView.bottomAnchor)
-			])
-		} else {
-			layer?.cornerRadius = 14
-			layer?.borderWidth = 1
-                        layer?.borderColor = NSColor.white.withAlphaComponent(0.18).cgColor
-                        layer?.backgroundColor = NSColor.white.withAlphaComponent(0.08).cgColor
-			addSubview(contentView)
-			NSLayoutConstraint.activate([
-				contentView.leadingAnchor.constraint(equalTo: leadingAnchor),
-				contentView.trailingAnchor.constraint(equalTo: trailingAnchor),
-				contentView.topAnchor.constraint(equalTo: topAnchor),
-				contentView.bottomAnchor.constraint(equalTo: bottomAnchor)
-			])
-		}
+		layer?.cornerRadius = 15
+		contentView.autoresizingMask = [.width, .height]
+		addSubview(contentView)
 		addGestureRecognizer(NSClickGestureRecognizer(target: self, action: #selector(clicked)))
 	}
 
@@ -703,14 +581,9 @@ final class HyperSwitchCardView: NSView {
 		fatalError("init(coder:) has not been implemented")
 	}
 
-	override func layout() {
-		super.layout()
-		layer?.shadowPath = CGPath(
-			roundedRect: bounds,
-			cornerWidth: 14,
-			cornerHeight: 14,
-			transform: nil
-		)
+	override func viewDidChangeEffectiveAppearance() {
+		super.viewDidChangeEffectiveAppearance()
+		setSelected(selected)
 	}
 
 	@objc private func clicked() {
@@ -719,57 +592,11 @@ final class HyperSwitchCardView: NSView {
 	}
 
 	func setSelected(_ selected: Bool) {
-                let selectedTint = NSColor(calibratedRed: 0.56, green: 0.76, blue: 0.98, alpha: 1)
-		if #available(macOS 26.0, *), let glassView = glassView as? NSGlassEffectView {
-			glassView.style = selected ? .regular : .clear
-			glassView.tintColor = selected
-                                ? selectedTint.withAlphaComponent(0.18)
-                                : NSColor.white.withAlphaComponent(0.10)
-		}
-		layer?.backgroundColor = selected
-                        ? selectedTint.withAlphaComponent(0.12).cgColor
-			: NSColor.clear.cgColor
-		layer?.borderColor = selected
-                        ? selectedTint.withAlphaComponent(0.62).cgColor
-                        : NSColor.white.withAlphaComponent(0.18).cgColor
-		layer?.shadowOpacity = selected ? 0.24 : 0
-	}
-}
-
-final class HyperSwitchShadowView: NSView {
-	private let cornerRadius: CGFloat
-	private let padding: CGFloat
-
-	init(cornerRadius: CGFloat, padding: CGFloat) {
-		self.cornerRadius = cornerRadius
-		self.padding = padding
-		super.init(frame: .zero)
-	}
-
-	required init?(coder: NSCoder) {
-		fatalError("init(coder:) has not been implemented")
-	}
-
-	override func draw(_ dirtyRect: NSRect) {
-		super.draw(dirtyRect)
-		let path = NSBezierPath(
-			roundedRect: bounds.insetBy(dx: padding, dy: padding),
-			xRadius: cornerRadius,
-			yRadius: cornerRadius
-		)
-		NSGraphicsContext.saveGraphicsState()
-		let shadow = NSShadow()
-		shadow.shadowColor = NSColor.black.withAlphaComponent(0.38)
-		shadow.shadowBlurRadius = 18
-		shadow.shadowOffset = NSSize(width: 0, height: -6)
-		shadow.set()
-		NSColor.black.setFill()
-		path.fill()
-		NSGraphicsContext.restoreGraphicsState()
-		NSGraphicsContext.saveGraphicsState()
-		NSGraphicsContext.current?.compositingOperation = .clear
-		path.fill()
-		NSGraphicsContext.restoreGraphicsState()
+		self.selected = selected
+		let color = selected ? NSColor.controlAccentColor : NSColor.labelColor
+		layer?.backgroundColor = color.withAlphaComponent(selected ? 0.16 : 0.045).cgColor
+		layer?.borderWidth = selected ? 2.5 : 1
+		layer?.borderColor = color.withAlphaComponent(selected ? 1 : 0.08).cgColor
 	}
 }
 
@@ -779,7 +606,7 @@ final class HyperSwitchPreviewView: NSView {
 		wantsLayer = true
 		layer?.cornerRadius = 8
 		layer?.masksToBounds = true
-		layer?.backgroundColor = NSColor.black.withAlphaComponent(0.18).cgColor
+		layer?.backgroundColor = NSColor.black.withAlphaComponent(0.09).cgColor
 		layer?.contentsGravity = .resizeAspect
 		layer?.minificationFilter = .trilinear
 		layer?.magnificationFilter = .linear
@@ -796,13 +623,20 @@ final class HyperSwitchPreviewView: NSView {
 
 	func setPreview(_ snapshot: CGImage?, fallback icon: NSImage) {
 		if let snapshot {
-                        layer?.contentsGravity = .resizeAspectFill
+			layer?.contentsGravity = .resizeAspect
 			layer?.contents = snapshot
 			return
 		}
 
-		var rect = NSRect(origin: .zero, size: icon.size)
-		layer?.contents = icon.cgImage(forProposedRect: &rect, context: nil, hints: nil)
-		layer?.contentsGravity = .center
+		let imageView = NSImageView(image: icon)
+		imageView.translatesAutoresizingMaskIntoConstraints = false
+		imageView.imageScaling = .scaleProportionallyUpOrDown
+		addSubview(imageView)
+		NSLayoutConstraint.activate([
+			imageView.centerXAnchor.constraint(equalTo: centerXAnchor),
+			imageView.centerYAnchor.constraint(equalTo: centerYAnchor),
+			imageView.widthAnchor.constraint(equalToConstant: 56),
+			imageView.heightAnchor.constraint(equalToConstant: 56)
+		])
 	}
 }

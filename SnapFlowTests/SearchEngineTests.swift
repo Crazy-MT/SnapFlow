@@ -1,6 +1,13 @@
 import XCTest
 
 final class SearchEngineTests: XCTestCase {
+	func testActionPreviewMatchesSearchDestinationAndCalculation() {
+		XCTAssertEqual(SearchEngine.google.actionPreview(for: "pub  dio").title, "在 pub.dev 搜索“dio”")
+		XCTAssertEqual(SearchEngine.bing.actionPreview(for: "github swift").title, "在 GitHub 搜索“swift”")
+		XCTAssertEqual(SearchEngine.google.actionPreview(for: "swift").title, "在 Google 搜索“swift”")
+		XCTAssertEqual(SearchEngine.bing.actionPreview(for: "12*3").title, "= 36    ·    复制结果")
+	}
+
 	func testBuildsBingSearchURL() {
 		XCTAssertEqual(
 			SearchEngine.bing.searchURL(for: "swift keyboard")?.absoluteString,
