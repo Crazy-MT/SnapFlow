@@ -28,21 +28,39 @@ enum HyperSwitchWindowProvider {
 		}
 	}
 
-	static func visibleWindows(limit: Int = 12) -> [HyperSwitchWindow] {
+	static func visibleWindows(previewLimit: Int = 12) -> [HyperSwitchWindow] {
 		guard
-			let rawWindows = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID)
+			let rawWindows = CGWindowListCopyWindowInfo([.optionAll, .excludeDesktopElements], kCGNullWindowID)
 				as? [[String: Any]]
 		else {
 			return []
 		}
 
-		return rawWindows.compactMap(makeWindow).prefix(limit).map { $0 }
+		let windows = rawWindows.compactMap(candidate)
+		let selected = HyperSwitchCandidate.select(windows, allSpaceIDs: allSpaceIDs())
+		return selected.enumerated().map { index, item in
+			makeWindow(item, includePreview: index < previewLimit)
+		}
+	}
+
+	private static func allSpaceIDs() -> Set<CGWindowID> {
+		let numbers = NSWindow.windowNumbers(options: [.allApplications, .allSpaces]) ?? []
+		return Set(numbers.map(\.uint32Value))
 	}
 
 	static func activate(_ item: HyperSwitchWindow) {
 		guard AXIsProcessTrusted(),
 		      let application = NSRunningApplication(processIdentifier: item.processID),
 		      application.bundleIdentifier == item.bundleIdentifier else { return }
+		// Some apps expose no usable AX window outside the active Space.
+		// Only activate by process when the selected ID is still its sole window.
+		if let raw = CGWindowListCopyWindowInfo([.optionAll, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] {
+			let windows = raw.compactMap(candidate).filter { $0.processID == item.processID }
+			let current = HyperSwitchCandidate.select(windows, allSpaceIDs: allSpaceIDs())
+			if HyperSwitchCandidate.canActivateApplication(for: item.windowID, in: current) {
+				if application.activate(options: [.activateIgnoringOtherApps]) { return }
+			}
+		}
 		let appElement = AXUIElementCreateApplication(item.processID)
 		guard let windowElement = axWindow(in: appElement, matching: item) else { return }
 
@@ -52,39 +70,35 @@ enum HyperSwitchWindowProvider {
 		AXUIElementSetAttributeValue(windowElement, kAXMainAttribute as CFString, kCFBooleanTrue)
 	}
 
-	private static func makeWindow(_ info: [String: Any]) -> HyperSwitchWindow? {
-		guard
-			let windowID = info[kCGWindowNumber as String] as? UInt32,
-			let processID = info[kCGWindowOwnerPID as String] as? pid_t,
-			processID != ProcessInfo.processInfo.processIdentifier,
-			let layer = info[kCGWindowLayer as String] as? Int,
-			layer == 0,
-			let boundsDictionary = info[kCGWindowBounds as String] as? NSDictionary
-		else {
-			return nil
-		}
+	private static func candidate(_ info: [String: Any]) -> HyperSwitchCandidate? {
+		guard let id = info[kCGWindowNumber as String] as? CGWindowID,
+		      let pid = info[kCGWindowOwnerPID as String] as? pid_t,
+		      pid != ProcessInfo.processInfo.processIdentifier,
+		      info[kCGWindowLayer as String] as? Int == 0 else { return nil }
+		let identity = identity(info)
+		guard let bounds = identity.bounds, bounds.width >= 80, bounds.height >= 60,
+		      let name = (info[kCGWindowOwnerName as String] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines),
+		      !name.isEmpty else { return nil }
+		return HyperSwitchCandidate(
+			id: id, processID: pid, appName: name, identity: identity,
+			onScreen: info[kCGWindowIsOnscreen as String] as? Bool == true
+		)
+	}
 
-		var bounds = CGRect.zero
-		CGRectMakeWithDictionaryRepresentation(boundsDictionary, &bounds)
-		guard bounds.width >= 80, bounds.height >= 60 else { return nil }
-
-		let title = (info[kCGWindowName as String] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-		let appName = (info[kCGWindowOwnerName as String] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-		guard !appName.isEmpty else { return nil }
-
-		let application = NSRunningApplication(processIdentifier: processID)
+	private static func makeWindow(_ item: HyperSwitchCandidate, includePreview: Bool) -> HyperSwitchWindow {
+		let application = NSRunningApplication(processIdentifier: item.processID)
 		let icon = application?.icon ?? NSWorkspace.shared.icon(forFileType: "app")
 		icon.size = NSSize(width: 32, height: 32)
 
 		return HyperSwitchWindow(
-			windowID: CGWindowID(windowID),
-			title: title,
-			appName: appName,
+			windowID: item.id,
+			title: item.identity.title,
+			appName: item.appName,
 			bundleIdentifier: application?.bundleIdentifier,
-			processID: processID,
-			bounds: bounds,
+			processID: item.processID,
+			bounds: item.identity.bounds ?? .zero,
 			icon: icon,
-			snapshot: snapshot(for: CGWindowID(windowID))
+			snapshot: includePreview ? snapshot(for: item.id) : nil
 		)
 	}
 
@@ -98,13 +112,7 @@ enum HyperSwitchWindowProvider {
 	}
 
 	private static func axWindow(in appElement: AXUIElement, matching item: HyperSwitchWindow) -> AXUIElement? {
-		var value: CFTypeRef?
-		guard
-			AXUIElementCopyAttributeValue(appElement, kAXWindowsAttribute as CFString, &value) == .success,
-			let windows = value as? [AXUIElement]
-		else {
-			return nil
-		}
+		let windows = axWindows(appElement)
 
 		// Core Graphics and Accessibility both use top-left screen coordinates.
 		// Refresh the selected window by ID in case it moved or closed since the preview.
@@ -118,21 +126,37 @@ enum HyperSwitchWindowProvider {
 		guard let index = processWindows.firstIndex(where: { $0[kCGWindowNumber as String] as? CGWindowID == item.windowID }) else {
 			return nil
 		}
-		let identities = processWindows.map { info -> HyperSwitchWindowIdentity in
-			let title = (info[kCGWindowName as String] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-			let bounds = (info[kCGWindowBounds as String] as? NSDictionary).flatMap { CGRect(dictionaryRepresentation: $0) }
-			return HyperSwitchWindowIdentity(title: title, bounds: bounds)
-		}
+		let identities = processWindows.map(identity)
 		let target = identities[index]
 		guard target.uniqueMatch(in: identities) == index else { return nil }
-		let candidates = windows.map { window in
-			HyperSwitchWindowIdentity(
-				title: axString(window, kAXTitleAttribute)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? "",
-				bounds: axBounds(window)
-			)
+		let candidates = windows.map(axIdentity)
+		let match = target.accessibilityMatch(in: candidates, processWindows: identities) { index in
+			axValue(windows[index], "AXFullScreen") as? Bool == true
 		}
-		guard let match = target.uniqueMatch(in: candidates) else { return nil }
+		guard let match else { return nil }
 		return windows[match]
+	}
+
+	private static func identity(_ info: [String: Any]) -> HyperSwitchWindowIdentity {
+		let title = (info[kCGWindowName as String] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+		let bounds = (info[kCGWindowBounds as String] as? NSDictionary).flatMap { CGRect(dictionaryRepresentation: $0) }
+		return HyperSwitchWindowIdentity(title: title, bounds: bounds)
+	}
+
+	private static func axIdentity(_ window: AXUIElement) -> HyperSwitchWindowIdentity {
+		let title = (axValue(window, kAXTitleAttribute) as? String)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+		return HyperSwitchWindowIdentity(title: title, bounds: axBounds(window))
+	}
+
+	private static func axWindows(_ app: AXUIElement) -> [AXUIElement] {
+		var windows = axValue(app, kAXWindowsAttribute) as? [AXUIElement] ?? []
+		// A full-screen Space can expose its window only through AXMainWindow or AXFocusedWindow.
+		for key in [kAXMainWindowAttribute, kAXFocusedWindowAttribute] {
+			guard let value = axValue(app, key), CFGetTypeID(value) == AXUIElementGetTypeID(),
+			      !windows.contains(where: { CFEqual($0, value) }) else { continue }
+			windows.append(value as! AXUIElement)
+		}
+		return windows
 	}
 
 	private static func axBounds(_ window: AXUIElement) -> CGRect? {
@@ -149,12 +173,12 @@ enum HyperSwitchWindowProvider {
 		return CGRect(origin: origin, size: size)
 	}
 
-	private static func axString(_ element: AXUIElement, _ attribute: String) -> String? {
+	private static func axValue(_ element: AXUIElement, _ attribute: String) -> CFTypeRef? {
 		var value: CFTypeRef?
 		guard AXUIElementCopyAttributeValue(element, attribute as CFString, &value) == .success else {
 			return nil
 		}
-		return value as? String
+		return value
 	}
 }
 
@@ -182,7 +206,7 @@ final class HyperSwitchWindowController: NSWindowController, NSWindowDelegate {
 
 	init(onClose: @escaping () -> Void) {
 		self.onClose = onClose
-		self.windows = HyperSwitchWindowProvider.visibleWindows()
+		self.windows = []
 
 		let window = KeyableWindow(
 			contentRect: CGRect(origin: .zero, size: Self.initialWindowSize),
@@ -197,7 +221,7 @@ final class HyperSwitchWindowController: NSWindowController, NSWindowDelegate {
 		window.isOpaque = false
 		window.backgroundColor = .clear
 		window.hasShadow = false
-		window.collectionBehavior = [.canJoinAllSpaces, .transient, .ignoresCycle]
+		window.collectionBehavior = [.canJoinAllSpaces, .transient, .ignoresCycle, .fullScreenAuxiliary]
 
 		super.init(window: window)
 
