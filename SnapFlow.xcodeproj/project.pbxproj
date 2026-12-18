@@ -29,8 +29,10 @@
 		E7A000052A00000000000001 /* ClipboardHistorySelectionTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = E7A000062A00000000000001 /* ClipboardHistorySelectionTests.swift */; };
 		D9C000052A00000000000001 /* HyperSwitchSelectionTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = D9C000062A00000000000001 /* HyperSwitchSelectionTests.swift */; };
 		E7A000072A00000000000001 /* ClipboardHistorySelection.swift in Sources */ = {isa = PBXBuildFile; fileRef = E7A000082A00000000000001 /* ClipboardHistorySelection.swift */; };
+		CFA000072A00000000000001 /* Clothesline.swift in Sources */ = {isa = PBXBuildFile; fileRef = CFA000082A00000000000001 /* Clothesline.swift */; };
 		D9C000072A00000000000001 /* HyperSwitchSelection.swift in Sources */ = {isa = PBXBuildFile; fileRef = D9C000082A00000000000001 /* HyperSwitchSelection.swift */; };
 		E7A000092A00000000000001 /* ClipboardHistorySelection.swift in Sources */ = {isa = PBXBuildFile; fileRef = E7A000082A00000000000001 /* ClipboardHistorySelection.swift */; };
+		CFA000092A00000000000001 /* Clothesline.swift in Sources */ = {isa = PBXBuildFile; fileRef = CFA000082A00000000000001 /* Clothesline.swift */; };
 		D9C000092A00000000000001 /* HyperSwitchSelection.swift in Sources */ = {isa = PBXBuildFile; fileRef = D9C000082A00000000000001 /* HyperSwitchSelection.swift */; };
 		E7A000112A00000000000001 /* PasteFlowDetector.swift in Sources */ = {isa = PBXBuildFile; fileRef = E7A000102A00000000000001 /* PasteFlowDetector.swift */; };
 		A7B000112A00000000000001 /* ShortcutActionsModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = A7B000102A00000000000001 /* ShortcutActionsModel.swift */; };
@@ -110,6 +112,7 @@
 		E7A000062A00000000000001 /* ClipboardHistorySelectionTests.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; lineEnding = 0; path = ClipboardHistorySelectionTests.swift; sourceTree = "<group>"; usesTabs = 1; };
 		D9C000062A00000000000001 /* HyperSwitchSelectionTests.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; lineEnding = 0; path = HyperSwitchSelectionTests.swift; sourceTree = "<group>"; usesTabs = 1; };
 		E7A000082A00000000000001 /* ClipboardHistorySelection.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; lineEnding = 0; path = ClipboardHistorySelection.swift; sourceTree = "<group>"; usesTabs = 1; };
+		CFA000082A00000000000001 /* Clothesline.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; lineEnding = 0; path = Clothesline.swift; sourceTree = "<group>"; usesTabs = 1; };
 		D9C000082A00000000000001 /* HyperSwitchSelection.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; lineEnding = 0; path = HyperSwitchSelection.swift; sourceTree = "<group>"; usesTabs = 1; };
 		E7A000102A00000000000001 /* PasteFlowDetector.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; lineEnding = 0; path = PasteFlowDetector.swift; sourceTree = "<group>"; usesTabs = 1; };
 		A7B000102A00000000000001 /* ShortcutActionsModel.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; lineEnding = 0; path = ShortcutActionsModel.swift; sourceTree = "<group>"; usesTabs = 1; };
@@ -180,6 +183,7 @@
 			children = (
 				E3BF5634245C2BB30024D9BF /* AppDelegate.swift */,
 				E7A000082A00000000000001 /* ClipboardHistorySelection.swift */,
+				CFA000082A00000000000001 /* Clothesline.swift */,
 				D9C000082A00000000000001 /* HyperSwitchSelection.swift */,
 				E3BF5636245C2BB30024D9BF /* ContentView.swift */,
 				E7A000192A00000000000001 /* GitHubReleaseUpdater.swift */,
@@ -434,6 +438,7 @@
 				E7A000052A00000000000001 /* ClipboardHistorySelectionTests.swift in Sources */,
 				D9C000052A00000000000001 /* HyperSwitchSelectionTests.swift in Sources */,
 				E7A000092A00000000000001 /* ClipboardHistorySelection.swift in Sources */,
+				CFA000092A00000000000001 /* Clothesline.swift in Sources */,
 				D9C000092A00000000000001 /* HyperSwitchSelection.swift in Sources */,
 				E7A000042A00000000000001 /* SearchEngine.swift in Sources */,
 				E3500C3624DEDCEF00F4B055 /* SnapFlowTests.swift in Sources */,
@@ -456,6 +461,7 @@
 				E3BF5637245C2BB30024D9BF /* ContentView.swift in Sources */,
 				E3BF5635245C2BB30024D9BF /* AppDelegate.swift in Sources */,
 				E7A000072A00000000000001 /* ClipboardHistorySelection.swift in Sources */,
+				CFA000072A00000000000001 /* Clothesline.swift in Sources */,
 				D9C000072A00000000000001 /* HyperSwitchSelection.swift in Sources */,
 				E7A000032A00000000000001 /* SearchEngine.swift in Sources */,
 				E7A000112A00000000000001 /* PasteFlowDetector.swift in Sources */,
@@ -662,7 +668,7 @@
 					"@executable_path/../Frameworks",
 				);
 				MACOSX_DEPLOYMENT_TARGET = 10.15;
-				MARKETING_VERSION = 0.8.0;
+				MARKETING_VERSION = 0.9.0;
 				MTL_ENABLE_DEBUG_INFO = INCLUDE_SOURCE;
 				MTL_FAST_MATH = YES;
 				PRODUCT_BUNDLE_IDENTIFIER = com.creazymt.snapflow;
@@ -732,7 +738,7 @@
 					"@executable_path/../Frameworks",
 				);
 				MACOSX_DEPLOYMENT_TARGET = 10.15;
-				MARKETING_VERSION = 0.8.0;
+				MARKETING_VERSION = 0.9.0;
 				MTL_ENABLE_DEBUG_INFO = NO;
 				MTL_FAST_MATH = YES;
 				PRODUCT_BUNDLE_IDENTIFIER = com.creazymt.snapflow;

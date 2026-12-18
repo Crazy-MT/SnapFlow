@@ -37,3 +37,10 @@ Pull requests should include a concise summary, test results or manual verificat
 ## Agent-Specific Instructions
 
 Keep edits narrow and preserve unrelated local changes. Do not modify generated build output under `.build/`. When changing behavior, update tests or document why manual verification is sufficient.
+
+## SnapFlow Signing
+
+- For local app replacements and direct distribution, use the original Developer ID Application certificate (Team ID `5QA8A4XUL8`, SHA-1 fingerprint `C8EF3ADB03BEAFFEBCA92C9138540BD2BD28D98E`). Keep the bundle identifier `com.creazymt.snapflow`.
+- On this Mac, use `~/.codex/signing/snapflow/build-local.sh` to build and verify the app before replacing `/Applications/SnapFlow.app`. If the identity is unavailable or verification fails, stop and leave the installed app intact. Never substitute ad hoc signing or another certificate.
+- After a local replacement, verify the running executable is `/Applications/SnapFlow.app/Contents/MacOS/SnapFlow` and delete the previous app immediately. Do not retain app backups or leave renamed bundles in `/Applications`.
+- Keep the separate Mac App Store signing workflow unchanged.

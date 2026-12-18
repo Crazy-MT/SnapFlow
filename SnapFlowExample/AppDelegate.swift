@@ -31,6 +31,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 	private var networkSpeedLabel: NSTextField?
 	private var networkSpeedMenuItem: NSMenuItem?
 	private var networkSpeedPreference = NetworkSpeedPreference()
+	private let clotheslinePreference = ClotheslinePreference(defaults: .standard)
+	private let edgeKey = "showClotheslineAtTopEdge"
+	private var edgeTimer: Timer?
+	private var edgeTrigger = TopEdgeTrigger()
+	private weak var edgeLine: ClotheslineView?
 	private var clipboardMonitoringMenuItem: NSMenuItem?
 	private var clipboardMonitoringPreference = ClipboardMonitoringPreference()
 	private let clipboardHistoryManager = ClipboardHistoryManager(maxItems: 50)
@@ -100,6 +105,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 		clipboardMonitoringMenuItem = clipboardMonitoringItem
 		menu.addItem(clipboardMonitoringItem)
 		updateClipboardMonitoringMenuItem()
+		let styleItem = NSMenuItem(title: "使用晾衣绳样式", action: #selector(toggleClotheslineStyle(_:)), keyEquivalent: "")
+		styleItem.target = self
+		styleItem.state = clotheslinePreference.isEnabled ? .on : .off
+		styleItem.toolTip = "取消勾选后，剪贴板历史和窗口切换将使用传统样式"
+		menu.addItem(styleItem)
+		let edgeItem = NSMenuItem(title: "鼠标停留在屏幕顶端显示面板", action: #selector(toggleTopEdge(_:)), keyEquivalent: "")
+		edgeItem.target = self
+		edgeItem.toolTip = "左半边显示剪贴板历史，右半边显示窗口切换"
+		menu.addItem(edgeItem)
+		applyTopEdgePreference(edgeItem)
 		let versionItem = NSMenuItem(title: AppVersionLabel.text(), action: nil, keyEquivalent: "")
 		versionItem.isEnabled = false
 		menu.addItem(versionItem)
@@ -212,6 +227,52 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
 	private func updateNetworkSpeedMenuItem() {
 		networkSpeedMenuItem?.state = networkSpeedPreference.isEnabled ? .on : .off
+	}
+
+	@objc private func toggleClotheslineStyle(_ sender: NSMenuItem) {
+		clotheslinePreference.isEnabled.toggle()
+		sender.state = clotheslinePreference.isEnabled ? .on : .off
+	}
+
+	@objc private func toggleTopEdge(_ sender: NSMenuItem) {
+		UserDefaults.standard.set(sender.state != .on, forKey: edgeKey)
+		applyTopEdgePreference(sender)
+	}
+
+	private func applyTopEdgePreference(_ item: NSMenuItem) {
+		edgeLine = nil
+		edgeTimer?.invalidate()
+		edgeTimer = nil
+		edgeTrigger = TopEdgeTrigger()
+		let enabled = UserDefaults.standard.bool(forKey: edgeKey)
+		item.state = enabled ? .on : .off
+		guard enabled else { return }
+		edgeTimer = Timer.scheduledTimer(withTimeInterval: 0.1, repeats: true) { [weak self] _ in
+			self?.checkTopEdge()
+		}
+	}
+
+	private func checkTopEdge() {
+		let point = NSEvent.mouseLocation
+		if let line = edgeLine, let window = line.window, window.isVisible,
+		   !line.keepsOpen(at: point), NSEvent.pressedMouseButtons == 0 {
+			edgeLine = nil
+			line.dismiss?()
+		}
+		guard let screen = NSScreen.screens.first(where: { $0.frame.contains(point) }),
+		      let panel = edgeTrigger.update(point: point, frame: screen.frame, time: ProcessInfo.processInfo.systemUptime),
+		      NSEvent.pressedMouseButtons == 0, NSEvent.modifierFlags.intersection([.command, .control, .option, .shift]).isEmpty,
+		      !shortcutsPopover.isShown, NSApp.keyWindow == nil, NSApp.modalWindow == nil,
+		      clipboardHistoryWindowController == nil, hyperSwitchWindowController == nil else { return }
+		switch panel {
+		case .clipboard:
+			handleClipboardHistoryHotKey()
+			edgeLine = clipboardHistoryWindowController?.window?.contentView as? ClotheslineView
+		case .windows:
+			guard !SnapFlowPermissionGuide.needsGuide else { return }
+			showHyperSwitchPreviewWindow()
+			edgeLine = hyperSwitchWindowController?.window?.contentView as? ClotheslineView
+		}
 	}
 
 	@objc private func toggleClipboardMonitoring() {
@@ -417,7 +478,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                         return
                 }
 
-		let controller = HyperSwitchWindowController { [weak self] in
+		let controller = HyperSwitchWindowController(useClothesline: clotheslinePreference.isEnabled) { [weak self] in
 			self?.hyperSwitchWindowController = nil
 		}
 		hyperSwitchWindowController = controller
@@ -452,6 +513,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 		
 		let controller = ClipboardHistoryWindowController(
 			items: clipboardHistoryManager.items,
+			useClothesline: clotheslinePreference.isEnabled,
 			onCommit: { [weak self] item in
 				self?.commitClipboardHistoryItem(item, previousApplication: previousApplication)
 			},
@@ -1357,11 +1419,10 @@ final class ClipboardHistoryWindowController: NSWindowController, NSWindowDelega
 	private let onCommit: (ClipboardHistoryItem) -> Void
 	private let onClose: () -> Void
 	private var items: [ClipboardHistoryItem]
-	private var collectionView: NSCollectionView?
+	private var collectionView: PanelCollectionView?
 	private var keyDownMonitor: Any?
 	private var isClosing = false
-	private weak var backgroundView: NSVisualEffectView?
-	
+
 	var isVisible: Bool {
 		guard let window else { return false }
 		return window.isVisible && !isClosing
@@ -1369,6 +1430,7 @@ final class ClipboardHistoryWindowController: NSWindowController, NSWindowDelega
 	
 	init(
 		items: [ClipboardHistoryItem],
+		useClothesline: Bool,
 		onCommit: @escaping (ClipboardHistoryItem) -> Void,
 		onClose: @escaping () -> Void
 	) {
@@ -1383,18 +1445,20 @@ final class ClipboardHistoryWindowController: NSWindowController, NSWindowDelega
 			defer: false
 		)
 		window.title = "Clipboard History"
-		window.center()
-		window.isMovableByWindowBackground = true
+		if !useClothesline {
+			window.center()
+			window.isMovableByWindowBackground = true
+			window.hasShadow = true
+		}
 		window.level = .floating
 		window.isOpaque = false
 		window.backgroundColor = .clear
-		window.hasShadow = true
 		window.collectionBehavior = [.canJoinAllSpaces, .transient, .ignoresCycle]
 		
 		super.init(window: window)
 		
 		window.delegate = self
-		setupContentView()
+		setupContentView(useClothesline: useClothesline)
 	}
 	
 	required init?(coder: NSCoder) {
@@ -1404,10 +1468,15 @@ final class ClipboardHistoryWindowController: NSWindowController, NSWindowDelega
 	func show() {
 		isClosing = false
 		window?.alphaValue = 0
-		window?.center()
 		reloadAndSelectFirst()
 		activateAndFocus()
 		
+		if let line = window?.contentView as? ClotheslineView {
+			line.dismiss = { [weak self] in self?.closeWindow() }
+			window?.layoutIfNeeded()
+			line.reveal()
+			return
+		}
 		NSAnimationContext.runAnimationGroup { context in
 			context.duration = 0.12
 			self.window?.animator().alphaValue = 1
@@ -1429,6 +1498,10 @@ final class ClipboardHistoryWindowController: NSWindowController, NSWindowDelega
 		isClosing = true
 		
 		guard let window else { return }
+		if let line = window.contentView as? ClotheslineView {
+			line.retract()
+			return
+		}
 		NSAnimationContext.runAnimationGroup { context in
 			context.duration = 0.12
 			window.animator().alphaValue = 0
@@ -1462,15 +1535,7 @@ final class ClipboardHistoryWindowController: NSWindowController, NSWindowDelega
 
 	private func selectItem(at index: Int) {
 		guard let collectionView, index >= 0, index < items.count else { return }
-		let indexPaths = Set(
-			ClipboardHistorySelection
-				.replacingSelection(with: index, count: items.count)
-				.map { IndexPath(item: $0, section: 0) }
-		)
-
-		collectionView.deselectAll(nil)
-		collectionView.selectItems(at: indexPaths, scrollPosition: .centeredHorizontally)
-		collectionView.scrollToItems(at: indexPaths, scrollPosition: .centeredHorizontally)
+		collectionView.selectCard(at: index)
 	}
 
 	private func commitItem(at index: Int) {
@@ -1478,11 +1543,9 @@ final class ClipboardHistoryWindowController: NSWindowController, NSWindowDelega
 		onCommit(items[index])
 	}
 	
-	private func setupContentView() {
-		guard let window else { return }
-		
+	private func traditionalCollection(in window: NSWindow) -> PanelCollectionView {
 		let rootView = NSView()
-		
+
 		let backgroundView = NSVisualEffectView()
 		backgroundView.translatesAutoresizingMaskIntoConstraints = false
 		backgroundView.state = .active
@@ -1493,25 +1556,24 @@ final class ClipboardHistoryWindowController: NSWindowController, NSWindowDelega
 		backgroundView.layer?.borderWidth = 1
 		backgroundView.layer?.borderColor = NSColor.separatorColor.withAlphaComponent(0.35).cgColor
 		backgroundView.layer?.masksToBounds = true
-		self.backgroundView = backgroundView
 		rootView.addSubview(backgroundView)
-		
+
 		let contentView = NSView()
 		contentView.translatesAutoresizingMaskIntoConstraints = false
 		backgroundView.addSubview(contentView)
-		
-		let titleLabel = NSTextField(labelWithString: "剪切板历史（最多 50 条）")
+
+		let titleLabel = NSTextField(labelWithString: "剪贴板历史（最多 50 条）")
 		titleLabel.translatesAutoresizingMaskIntoConstraints = false
 		titleLabel.font = NSFont.systemFont(ofSize: 14, weight: .semibold)
 		titleLabel.textColor = .labelColor
 		contentView.addSubview(titleLabel)
-		
+
 		let hintLabel = NSTextField(labelWithString: "⌘⇧V 切换    ⏎ 复制并切回原 App    Esc 关闭")
 		hintLabel.translatesAutoresizingMaskIntoConstraints = false
 		hintLabel.font = NSFont.systemFont(ofSize: 11, weight: .medium)
 		hintLabel.textColor = .secondaryLabelColor
 		contentView.addSubview(hintLabel)
-		
+
 		let scrollView = NSScrollView()
 		scrollView.translatesAutoresizingMaskIntoConstraints = false
 		scrollView.hasVerticalScroller = false
@@ -1519,59 +1581,69 @@ final class ClipboardHistoryWindowController: NSWindowController, NSWindowDelega
 		scrollView.borderType = .noBorder
 		scrollView.drawsBackground = false
 		contentView.addSubview(scrollView)
-		
+
 		let layout = NSCollectionViewFlowLayout()
 		layout.scrollDirection = .horizontal
 		layout.itemSize = NSSize(width: 220, height: 148)
 		layout.minimumInteritemSpacing = 10
 		layout.minimumLineSpacing = 10
 		layout.sectionInset = NSEdgeInsets(top: 2, left: 2, bottom: 8, right: 2)
-		
-		let collectionView = ClipboardHistoryCollectionView()
+
+		let collectionView = PanelCollectionView()
 		collectionView.translatesAutoresizingMaskIntoConstraints = false
 		collectionView.collectionViewLayout = layout
 		collectionView.backgroundColors = [.clear]
 		collectionView.isSelectable = true
 		collectionView.allowsMultipleSelection = false
-		collectionView.dataSource = self
-		collectionView.delegate = self
-		collectionView.onItemClick = { [weak self] index in
-			self?.commitItem(at: index)
-		}
-		collectionView.register(
-			ClipboardHistoryItemView.self,
-			forItemWithIdentifier: ClipboardHistoryItemView.identifier
-			)
-		
 		scrollView.documentView = collectionView
-		self.collectionView = collectionView
-		
+
 		window.contentView = rootView
 		NSLayoutConstraint.activate([
 			backgroundView.leadingAnchor.constraint(equalTo: rootView.leadingAnchor),
 			backgroundView.trailingAnchor.constraint(equalTo: rootView.trailingAnchor),
 			backgroundView.topAnchor.constraint(equalTo: rootView.topAnchor),
 			backgroundView.bottomAnchor.constraint(equalTo: rootView.bottomAnchor),
-			
+
 			contentView.leadingAnchor.constraint(equalTo: backgroundView.leadingAnchor, constant: 18),
 			contentView.trailingAnchor.constraint(equalTo: backgroundView.trailingAnchor, constant: -18),
 			contentView.topAnchor.constraint(equalTo: backgroundView.topAnchor, constant: 14),
 			contentView.bottomAnchor.constraint(equalTo: backgroundView.bottomAnchor, constant: -12),
-			
+
 			titleLabel.leadingAnchor.constraint(equalTo: contentView.leadingAnchor),
 			titleLabel.topAnchor.constraint(equalTo: contentView.topAnchor),
-			
+
 			hintLabel.trailingAnchor.constraint(equalTo: contentView.trailingAnchor),
 			hintLabel.centerYAnchor.constraint(equalTo: titleLabel.centerYAnchor),
-			
+
 			scrollView.leadingAnchor.constraint(equalTo: contentView.leadingAnchor),
 			scrollView.trailingAnchor.constraint(equalTo: contentView.trailingAnchor),
 			scrollView.topAnchor.constraint(equalTo: titleLabel.bottomAnchor, constant: 12),
 			scrollView.bottomAnchor.constraint(equalTo: contentView.bottomAnchor)
 		])
+		return collectionView
+	}
+
+	private func setupContentView(useClothesline: Bool) {
+		guard let window else { return }
 		
+		let hint = items.isEmpty ? "剪贴板历史为空    Esc 关闭" : "剪贴板历史    ← → 选择    ⏎ 复制并切回原 App    Esc 关闭"
+		let collectionView = useClothesline
+			? ClotheslineView(window: window, count: items.count, hint: hint).collection
+			: traditionalCollection(in: window)
+		collectionView.dataSource = self
+		collectionView.delegate = self
+		collectionView.onItemClick = { [weak self] index in
+			self?.commitItem(at: index)
+		}
+		collectionView.register(
+			useClothesline ? HangingClipboardItemView.self : ClipboardHistoryItemView.self,
+			forItemWithIdentifier: ClipboardHistoryItemView.identifier
+		)
+
+		self.collectionView = collectionView
+
 		keyDownMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
-			guard let self else { return event }
+			guard let self, !self.isClosing else { return event }
 			
 			if event.keyCode == 53 {
 				self.closeWindow()
@@ -1631,21 +1703,13 @@ extension ClipboardHistoryWindowController: NSCollectionViewDataSource, NSCollec
 	}
 }
 
-final class ClipboardHistoryCollectionView: NSCollectionView {
-	var onItemClick: ((Int) -> Void)?
-
-	override func mouseDown(with event: NSEvent) {
-		let point = convert(event.locationInWindow, from: nil)
-		if let index = indexPathForItem(at: point)?.item {
-			onItemClick?(index)
-			return
-		}
-
-		super.mouseDown(with: event)
-	}
+private final class HangingClipboardItemView: ClipboardHistoryItemView {
+	override var useClothesline: Bool { true }
 }
 
-final class ClipboardHistoryItemView: NSCollectionViewItem {
+class ClipboardHistoryItemView: NSCollectionViewItem {
+	var useClothesline: Bool { false }
+	private var imageHeight: CGFloat { useClothesline ? 112 : 72 }
 	static let identifier = NSUserInterfaceItemIdentifier("ClipboardHistoryItem")
 	private let sourceIconView = NSImageView()
 	private let sourceLabel = NSTextField(labelWithString: "")
@@ -1666,10 +1730,15 @@ final class ClipboardHistoryItemView: NSCollectionViewItem {
 	}
 
 	override func loadView() {
-		view = NSView()
-		view.wantsLayer = true
-		view.layer?.cornerRadius = 8
-		view.layer?.borderWidth = 1
+		let inset: CGFloat = useClothesline ? 24 : 12
+		if useClothesline {
+			view = ClotheslineCard()
+		} else {
+			view = NSView()
+			view.wantsLayer = true
+			view.layer?.cornerRadius = 8
+			view.layer?.borderWidth = 1
+		}
 
 		sourceIconView.translatesAutoresizingMaskIntoConstraints = false
 		sourceIconView.imageScaling = .scaleProportionallyUpOrDown
@@ -1698,25 +1767,25 @@ final class ClipboardHistoryItemView: NSCollectionViewItem {
 		label.textColor = .labelColor
 		view.addSubview(label)
 
-		let previewHeightConstraint = previewImageView.heightAnchor.constraint(equalToConstant: 72)
+		let previewHeightConstraint = previewImageView.heightAnchor.constraint(equalToConstant: imageHeight)
 		self.previewHeightConstraint = previewHeightConstraint
 
 		NSLayoutConstraint.activate([
-			sourceIconView.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 12),
-			sourceIconView.topAnchor.constraint(equalTo: view.topAnchor, constant: 10),
+			sourceIconView.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: inset),
+			sourceIconView.topAnchor.constraint(equalTo: view.topAnchor, constant: useClothesline ? 53 : 10),
 			sourceIconView.widthAnchor.constraint(equalToConstant: 16),
 			sourceIconView.heightAnchor.constraint(equalToConstant: 16),
 			sourceLabel.leadingAnchor.constraint(equalTo: sourceIconView.trailingAnchor, constant: 6),
-			sourceLabel.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -12),
+			sourceLabel.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -inset),
 			sourceLabel.centerYAnchor.constraint(equalTo: sourceIconView.centerYAnchor),
-			previewImageView.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 12),
-			previewImageView.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -12),
+			previewImageView.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: inset),
+			previewImageView.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -inset),
 			previewImageView.topAnchor.constraint(equalTo: sourceIconView.bottomAnchor, constant: 8),
 			previewHeightConstraint,
-			label.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 12),
-			label.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -12),
+			label.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: inset),
+			label.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -inset),
 			label.topAnchor.constraint(equalTo: previewImageView.bottomAnchor, constant: 8),
-			label.bottomAnchor.constraint(lessThanOrEqualTo: view.bottomAnchor, constant: -10)
+			label.bottomAnchor.constraint(lessThanOrEqualTo: view.bottomAnchor, constant: useClothesline ? -21 : -10)
 		])
 
 		updateSelection()
@@ -1743,13 +1812,13 @@ final class ClipboardHistoryItemView: NSCollectionViewItem {
 			label.stringValue = ClipboardHistorySelection.displayText(for: text)
 		case let .image(data):
 			previewImageView.isHidden = false
-			previewHeightConstraint?.constant = 72
+			previewHeightConstraint?.constant = imageHeight
 			previewImageView.image = NSImage(data: data)
 			label.isHidden = false
 			label.stringValue = ClipboardHistorySelection.previewTitle(for: item)
 		case let .files(urls):
 			previewImageView.isHidden = false
-			previewHeightConstraint?.constant = 72
+			previewHeightConstraint?.constant = imageHeight
 			previewImageView.image = urls.first.map { NSWorkspace.shared.icon(forFile: $0.path) }
 			label.isHidden = false
 			label.stringValue = ClipboardHistorySelection.previewTitle(for: item)
@@ -1770,6 +1839,10 @@ final class ClipboardHistoryItemView: NSCollectionViewItem {
 	}
 
 	private func updateSelection() {
+		if let card = view as? ClotheslineCard {
+			card.selected = isSelected
+			return
+		}
 		view.layer?.backgroundColor = (
 			isSelected
 				? NSColor.controlAccentColor.withAlphaComponent(0.22)

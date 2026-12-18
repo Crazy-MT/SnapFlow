@@ -33,3 +33,16 @@ final class ClipboardMonitoringPreferenceTests: XCTestCase {
 		XCTAssertFalse(NetworkSpeedPreference(defaults: defaults).isEnabled)
 	}
 }
+
+extension ClipboardMonitoringPreferenceTests {
+	func testClotheslineDefaultsOnAndPersistsIndependentlyOfTopEdge() {
+		let style = ClotheslinePreference(defaults: defaults)
+		XCTAssertTrue(style.isEnabled)
+		defaults.set(true, forKey: "showClotheslineAtTopEdge")
+		style.isEnabled.toggle()
+		XCTAssertFalse(ClotheslinePreference(defaults: defaults).isEnabled)
+		XCTAssertTrue(defaults.bool(forKey: "showClotheslineAtTopEdge"))
+		style.isEnabled.toggle()
+		XCTAssertTrue(ClotheslinePreference(defaults: defaults).isEnabled)
+	}
+}

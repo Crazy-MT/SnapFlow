@@ -199,12 +199,17 @@ final class HyperSwitchWindowController: NSWindowController, NSWindowDelegate {
 	private static let initialWindowSize = NSSize(width: 720, height: 390)
 	private static let windowHorizontalChrome: CGFloat = 40 + 2 * FloatingPanelView.padding
 
+	private let useClothesline: Bool
+	private var collection: PanelCollectionView?
+	private var commandHeld = false
+
 	var isVisible: Bool {
 		guard let window else { return false }
 		return window.isVisible && !isClosing
 	}
 
-	init(onClose: @escaping () -> Void) {
+	init(useClothesline: Bool, onClose: @escaping () -> Void) {
+		self.useClothesline = useClothesline
 		self.onClose = onClose
 		self.windows = []
 
@@ -215,8 +220,6 @@ final class HyperSwitchWindowController: NSWindowController, NSWindowDelegate {
 			defer: false
 		)
 		window.title = "HyperSwitch"
-		window.center()
-		window.isMovableByWindowBackground = true
 		window.level = .floating
 		window.isOpaque = false
 		window.backgroundColor = .clear
@@ -226,7 +229,6 @@ final class HyperSwitchWindowController: NSWindowController, NSWindowDelegate {
 		super.init(window: window)
 
 		window.delegate = self
-		setupContentView()
 	}
 
 	required init?(coder: NSCoder) {
@@ -237,15 +239,26 @@ final class HyperSwitchWindowController: NSWindowController, NSWindowDelegate {
 		isClosing = false
 		SnapFlowKit.disable(.hyperSwitch)
 		HyperSwitchWindowProvider.requestScreenCaptureAccessIfNeeded()
-		reloadWindows(direction: direction)
+		commandHeld = NSEvent.modifierFlags.contains(.command)
+		windows = HyperSwitchWindowProvider.visibleWindows()
+		selectedIndex = direction == .backward ? windows.count - 1 : 0
+		setupContentView()
 		window?.alphaValue = 0
 		window?.makeKeyAndOrderFront(nil)
 		window?.layoutIfNeeded()
-		updateDocumentSize()
+		if !useClothesline {
+			updateDocumentSize()
+			window?.center()
+		}
 		updateSelection()
-		window?.center()
 		NSApp.activate(ignoringOtherApps: true)
 
+		if let line = window?.contentView as? ClotheslineView {
+			line.dismiss = { [weak self] in self?.closeWindow() }
+			window?.layoutIfNeeded()
+			line.reveal()
+			return
+		}
 		NSAnimationContext.runAnimationGroup { context in
 			context.duration = 0.12
 			self.window?.animator().alphaValue = 1
@@ -267,6 +280,10 @@ final class HyperSwitchWindowController: NSWindowController, NSWindowDelegate {
 		isClosing = true
 
 		guard let window else { return }
+		if let line = window.contentView as? ClotheslineView {
+			line.retract()
+			return
+		}
 		NSAnimationContext.runAnimationGroup { context in
 			context.duration = 0.12
 			window.animator().alphaValue = 0
@@ -278,6 +295,65 @@ final class HyperSwitchWindowController: NSWindowController, NSWindowDelegate {
 	private func setupContentView() {
 		guard let window else { return }
 
+		let hint: String
+		if windows.isEmpty {
+			hint = "没有可切换的窗口    Esc 关闭"
+		} else if !windows.contains(where: { $0.snapshot != nil }), !HyperSwitchWindowProvider.hasScreenCaptureAccess() {
+			hint = "请在系统设置 > 隐私与安全性 > 屏幕录制中允许随取"
+		} else {
+			hint = commandHeld ? "窗口切换    Tab 选择    松开 Command 切换    Esc 关闭" : "窗口切换    ← → 选择    ⏎ 切换    Esc 关闭"
+		}
+		if useClothesline {
+			let collection = ClotheslineView(window: window, count: windows.count, hint: hint).collection
+			self.collection = collection
+			collection.register(WindowItem.self, forItemWithIdentifier: WindowItem.identifier)
+			collection.dataSource = self
+			collection.onItemClick = { [weak self] index in
+				self?.selectedIndex = index
+				self?.commitSelection()
+			}
+			collection.reloadData()
+		} else {
+			setupTraditionalGrid(in: window)
+		}
+
+		keyDownMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
+			guard let self, !self.isClosing else { return event }
+			switch event.keyCode {
+			case 48:
+				guard let direction = HyperSwitchDirection.tab(modifiers: event.modifierFlags, requiresCommand: false) else { return event }
+				self.select(direction)
+				return nil
+			case 125, 124:
+				self.select(offset: 1)
+				return nil
+			case 126, 123:
+				self.select(offset: -1)
+				return nil
+			case 36, 76:
+				self.commitSelection()
+				return nil
+			case 53:
+				self.closeWindow()
+				return nil
+			default:
+				return event
+			}
+		}
+
+		localFlagsMonitor = NSEvent.addLocalMonitorForEvents(matching: .flagsChanged) { [weak self] event in
+			self?.commitIfCommandReleased(flags: event.modifierFlags)
+			return event
+		}
+
+		globalFlagsMonitor = NSEvent.addGlobalMonitorForEvents(matching: .flagsChanged) { [weak self] event in
+			self?.commitIfCommandReleased(flags: event.modifierFlags)
+		}
+
+	}
+
+	private func setupTraditionalGrid(in window: NSWindow) {
+		window.isMovableByWindowBackground = true
 		let contentView = NSView()
 		let titleLabel = NSTextField(labelWithString: "窗口切换")
 		titleLabel.translatesAutoresizingMaskIntoConstraints = false
@@ -335,44 +411,6 @@ final class HyperSwitchWindowController: NSWindowController, NSWindowDelegate {
 			gridHeightConstraint
 		])
 
-		keyDownMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
-			guard let self else { return event }
-			switch event.keyCode {
-			case 48:
-				guard let direction = HyperSwitchDirection.tab(modifiers: event.modifierFlags, requiresCommand: false) else { return event }
-				self.select(direction)
-				return nil
-			case 125, 124:
-				self.select(offset: 1)
-				return nil
-			case 126, 123:
-				self.select(offset: -1)
-				return nil
-			case 36, 76:
-				self.commitSelection()
-				return nil
-			case 53:
-				self.closeWindow()
-				return nil
-			default:
-				return event
-			}
-		}
-
-		localFlagsMonitor = NSEvent.addLocalMonitorForEvents(matching: .flagsChanged) { [weak self] event in
-			self?.commitIfCommandReleased(flags: event.modifierFlags)
-			return event
-		}
-
-		globalFlagsMonitor = NSEvent.addGlobalMonitorForEvents(matching: .flagsChanged) { [weak self] event in
-			self?.commitIfCommandReleased(flags: event.modifierFlags)
-		}
-
-	}
-
-	private func reloadWindows(direction: HyperSwitchDirection) {
-		windows = HyperSwitchWindowProvider.visibleWindows()
-		selectedIndex = windows.isEmpty ? -1 : (direction == .backward ? windows.count - 1 : 0)
 		updateHint()
 		rowViews = windows.enumerated().map(makeRow)
 
@@ -388,9 +426,8 @@ final class HyperSwitchWindowController: NSWindowController, NSWindowDelegate {
 			])
 			rowViews = [container]
 		}
-		gridView?.setCards(rowViews)
+		gridView.setCards(rowViews)
 		updateDocumentSize()
-		updateSelection()
 	}
 
 	private func updateHint() {
@@ -401,7 +438,7 @@ final class HyperSwitchWindowController: NSWindowController, NSWindowDelegate {
 		if !windows.contains(where: { $0.snapshot != nil }), !HyperSwitchWindowProvider.hasScreenCaptureAccess() {
 			hintLabel?.stringValue = "允许屏幕录制后可预览窗口"
 		} else {
-			hintLabel?.stringValue = "Tab  选择    松开 ⌘ 切换    Esc  关闭"
+			hintLabel?.stringValue = commandHeld ? "Tab  选择    松开 ⌘ 切换    Esc  关闭" : "← →  选择    ⏎  切换    Esc  关闭"
 		}
 	}
 
@@ -464,6 +501,11 @@ final class HyperSwitchWindowController: NSWindowController, NSWindowDelegate {
 	}
 
 	private func updateSelection() {
+		guard windows.indices.contains(selectedIndex) else { return }
+		if let collection {
+			collection.selectCard(at: selectedIndex)
+			return
+		}
 		positionLabel.stringValue = windows.isEmpty ? "" : "\(selectedIndex + 1) / \(windows.count)"
 		for (index, rowView) in rowViews.enumerated() {
 			(rowView as? HyperSwitchCardView)?.setSelected(index == selectedIndex)
@@ -481,9 +523,11 @@ final class HyperSwitchWindowController: NSWindowController, NSWindowDelegate {
 	}
 
 	private func commitIfCommandReleased(flags: NSEvent.ModifierFlags) {
-		let deviceFlags = flags.intersection(.deviceIndependentFlagsMask)
-		guard !deviceFlags.contains(.command) else { return }
-		commitSelection()
+		if flags.contains(.command) {
+			commandHeld = true
+		} else if commandHeld {
+			commitSelection()
+		}
 	}
 
 	private func updateDocumentSize() {
@@ -544,6 +588,89 @@ final class HyperSwitchWindowController: NSWindowController, NSWindowDelegate {
 
 	func windowDidResignKey(_ notification: Notification) {
 		closeWindow()
+	}
+}
+
+extension HyperSwitchWindowController: NSCollectionViewDataSource {
+	func collectionView(_ collectionView: NSCollectionView, numberOfItemsInSection section: Int) -> Int {
+		windows.count
+	}
+
+	func collectionView(_ collectionView: NSCollectionView, itemForRepresentedObjectAt indexPath: IndexPath) -> NSCollectionViewItem {
+		let cell = collectionView.makeItem(withIdentifier: WindowItem.identifier, for: indexPath)
+		(cell as? WindowItem)?.configure(windows[indexPath.item])
+		return cell
+	}
+}
+
+private final class WindowItem: NSCollectionViewItem {
+	static let identifier = NSUserInterfaceItemIdentifier("WindowItem")
+	private lazy var content = WindowCardContent(in: view)
+
+	override var isSelected: Bool {
+		didSet { (view as? ClotheslineCard)?.selected = isSelected }
+	}
+
+	override func loadView() {
+		view = ClotheslineCard()
+	}
+
+	func configure(_ item: HyperSwitchWindow) {
+		content.configure(item)
+	}
+}
+
+private final class WindowCardContent {
+	private let preview = HyperSwitchPreviewView()
+	private let iconView = NSImageView()
+	private let appLabel = NSTextField(labelWithString: "")
+	private let titleLabel = NSTextField(labelWithString: "")
+
+	func configure(_ item: HyperSwitchWindow) {
+		preview.setPreview(item.snapshot, fallback: item.icon)
+		iconView.image = item.icon
+		appLabel.stringValue = item.appName
+		titleLabel.stringValue = item.title.isEmpty ? "无标题窗口" : item.title
+	}
+
+	init(in view: NSView) {
+		let inset: CGFloat = 28
+		preview.translatesAutoresizingMaskIntoConstraints = false
+		view.addSubview(preview)
+
+		iconView.translatesAutoresizingMaskIntoConstraints = false
+		view.addSubview(iconView)
+
+		appLabel.translatesAutoresizingMaskIntoConstraints = false
+		appLabel.font = NSFont.systemFont(ofSize: 13, weight: .semibold)
+		appLabel.lineBreakMode = .byTruncatingTail
+		view.addSubview(appLabel)
+
+		titleLabel.translatesAutoresizingMaskIntoConstraints = false
+		titleLabel.font = NSFont.systemFont(ofSize: 12, weight: .regular)
+		titleLabel.textColor = .secondaryLabelColor
+		titleLabel.lineBreakMode = .byTruncatingTail
+		view.addSubview(titleLabel)
+
+		NSLayoutConstraint.activate([
+			preview.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: inset),
+			preview.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -inset),
+			preview.topAnchor.constraint(equalTo: view.topAnchor, constant: 51),
+			preview.heightAnchor.constraint(equalTo: preview.widthAnchor, multiplier: 9.0 / 16.0),
+
+			iconView.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: inset),
+			iconView.topAnchor.constraint(equalTo: preview.bottomAnchor, constant: 8),
+			iconView.widthAnchor.constraint(equalToConstant: 28),
+			iconView.heightAnchor.constraint(equalToConstant: 28),
+
+			appLabel.leadingAnchor.constraint(equalTo: iconView.trailingAnchor, constant: 8),
+			appLabel.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -inset),
+			appLabel.centerYAnchor.constraint(equalTo: iconView.centerYAnchor),
+
+			titleLabel.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: inset),
+			titleLabel.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -inset),
+			titleLabel.topAnchor.constraint(equalTo: iconView.bottomAnchor, constant: 8)
+		])
 	}
 }
 
@@ -646,6 +773,8 @@ final class HyperSwitchPreviewView: NSView {
 	}
 
 	func setPreview(_ snapshot: CGImage?, fallback icon: NSImage) {
+		subviews.forEach { $0.removeFromSuperview() }
+		layer?.contents = nil
 		if let snapshot {
 			layer?.contentsGravity = .resizeAspect
 			layer?.contents = snapshot

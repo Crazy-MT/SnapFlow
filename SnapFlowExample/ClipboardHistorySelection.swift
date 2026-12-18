@@ -48,11 +48,6 @@ enum ClipboardHistorySelection {
 		return (max(current, 0) - 1 + count) % count
 	}
 
-	static func replacingSelection(with index: Int, count: Int) -> Set<Int> {
-		guard index >= 0, index < count else { return [] }
-		return [index]
-	}
-
 	static func displayText(for text: String) -> String {
 		text
 	}
