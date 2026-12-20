@@ -1,0 +1,5 @@
+// Used only by the Mac App Store archive; direct distribution stays unchanged.
+SWIFT_ACTIVE_COMPILATION_CONDITIONS = $(inherited) APP_STORE
+CODE_SIGN_ENTITLEMENTS = SnapFlowExample/AppStore.entitlements
+INFOPLIST_FILE = distribution/AppStore-Info.plist
+MACOSX_DEPLOYMENT_TARGET = 10.15

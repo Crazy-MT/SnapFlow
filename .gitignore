@@ -3,3 +3,10 @@
 xcuserdata
 project.xcworkspace
 .DS_Store
+
+# Local builds and App Store release materials
+/build/
+/distribution/*
+!/distribution/AppStore-Info.plist
+!/distribution/AppStore.xcconfig
+!/distribution/ExportOptions.plist

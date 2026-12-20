@@ -44,3 +44,5 @@ Keep edits narrow and preserve unrelated local changes. Do not modify generated 
 - On this Mac, use `~/.codex/signing/snapflow/build-local.sh` to build and verify the app before replacing `/Applications/SnapFlow.app`. If the identity is unavailable or verification fails, stop and leave the installed app intact. Never substitute ad hoc signing or another certificate.
 - After a local replacement, verify the running executable is `/Applications/SnapFlow.app/Contents/MacOS/SnapFlow` and delete the previous app immediately. Do not retain app backups or leave renamed bundles in `/Applications`.
 - Keep the separate Mac App Store signing workflow unchanged.
+
+- Keep Mac App Store release materials out of GitHub. Delete temporary screenshots, recordings, listing copy and submission records after use. Preserve source code and build configuration.
