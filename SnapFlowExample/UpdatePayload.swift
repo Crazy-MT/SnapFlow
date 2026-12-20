@@ -1,3 +1,4 @@
+#if !APP_STORE
 import Foundation
 
 enum UpdatePayload {
@@ -143,3 +144,4 @@ enum UpdatePayload {
 		guard process.terminationReason == .exit && process.terminationStatus == 0 else { throw Failure(failure) }
 	}
 }
+#endif

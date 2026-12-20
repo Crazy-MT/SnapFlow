@@ -1,3 +1,4 @@
+#if !APP_STORE
 import Cocoa
 import ApplicationServices
 import CoreGraphics
@@ -793,3 +794,4 @@ final class HyperSwitchPreviewView: NSView {
 		])
 	}
 }
+#endif

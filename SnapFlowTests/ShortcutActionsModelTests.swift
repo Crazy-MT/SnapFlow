@@ -2,6 +2,13 @@ import XCTest
 @testable import SnapFlowKit
 
 final class ShortcutActionsModelTests: XCTestCase {
+	#if APP_STORE
+	func testApplicationBookmarksOnlyAcceptLocalApps() {
+		XCTAssertEqual(ApplicationBookmark.key(for: URL(fileURLWithPath: "/Applications/Test.app")), "applicationBookmark:/Applications/Test.app")
+		XCTAssertNil(ApplicationBookmark.key(for: URL(fileURLWithPath: "/tmp/test.scpt")))
+		XCTAssertNil(ApplicationBookmark.key(for: URL(string: "https://example.com/Test.app")!))
+	}
+	#else
 	func testAppleScriptRunsWithItsOwnInterpreter() throws {
 		let script = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".applescript")
 		defer { try? FileManager.default.removeItem(at: script) }
@@ -15,6 +22,7 @@ final class ShortcutActionsModelTests: XCTestCase {
 		XCTAssertEqual(String(data: output.fileHandleForReading.readDataToEndOfFile(), encoding: .utf8), "5\n")
 		XCTAssertEqual(ShortcutScript.process(for: script.deletingPathExtension().appendingPathExtension("scpt")).executableURL?.path, "/usr/bin/osascript")
 	}
+	#endif
 
 	func testLegacySlotsAndDynamicBindings() throws {
 		let suite = UUID().uuidString

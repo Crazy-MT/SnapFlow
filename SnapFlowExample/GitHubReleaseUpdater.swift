@@ -47,6 +47,7 @@ enum AppVersionLabel {
 	}
 }
 
+#if !APP_STORE
 struct GitHubReleaseAsset: Decodable {
 	let name: String
 	let browserDownloadURL: URL
@@ -359,3 +360,4 @@ final class GitHubReleaseUpdater {
 		}
 	}
 }
+#endif

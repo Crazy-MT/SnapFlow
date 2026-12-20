@@ -1,3 +1,4 @@
+#if !APP_STORE
 import Darwin
 import Foundation
 
@@ -120,3 +121,4 @@ enum UpdateInstallation {
 	}
 	"""
 }
+#endif

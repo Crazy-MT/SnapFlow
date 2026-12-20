@@ -16,6 +16,7 @@ final class GitHubReleaseUpdaterTests: XCTestCase {
 		XCTAssertEqual(label, "随取 版本未知")
 	}
 
+	#if !APP_STORE
 	func testRemoteVersionComparisonIgnoresLeadingVAndUsesNumericComponents() {
 		XCTAssertTrue(GitHubReleaseUpdater.isRemoteVersion("v0.2.1", newerThan: "0.2.0"))
 		XCTAssertFalse(GitHubReleaseUpdater.isRemoteVersion("v0.2.1", newerThan: "0.2.1"))
@@ -211,4 +212,5 @@ final class GitHubReleaseUpdaterTests: XCTestCase {
 		}
 		return url
 	}
+	#endif
 }

@@ -7,6 +7,9 @@ import SwiftUI
 import SnapFlowKit
 
 extension SnapFlowKit.Name {
+	#if APP_STORE
+	static let quickSearch = Self("quickSearch", default: .init(.space, modifiers: [.command, .shift]))
+	#endif
 	static let clipboardHistory = Self(
 		"clipboardHistory",
 		default: .init(.v, modifiers: [.command, .shift])
@@ -21,9 +24,12 @@ extension SnapFlowKit.Name {
 @NSApplicationMain
 final class AppDelegate: NSObject, NSApplicationDelegate {
 	private var statusItem: NSStatusItem!
+	private var searchWindowController: SearchWindowController?
+	#if !APP_STORE
+	private var hyperSwitchWindowController: HyperSwitchWindowController?
+	private let updater = GitHubReleaseUpdater()
 	private var statusMenu: NSMenu!
 	private var shortcutsPopover: NSPopover!
-	private var searchWindowController: SearchWindowController?
 	private var permissionGuideWindowController: PermissionGuideWindowController?
 	private var doubleCommandHotKey: DoubleCommandHotKey?
 	private var commandTabHotKey: CommandTabHotKey?
@@ -31,6 +37,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 	private var networkSpeedLabel: NSTextField?
 	private var networkSpeedMenuItem: NSMenuItem?
 	private var networkSpeedPreference = NetworkSpeedPreference()
+	#endif
 	private let clotheslinePreference = ClotheslinePreference(defaults: .standard)
 	private let edgeKey = "showClotheslineAtTopEdge"
 	private var edgeTimer: Timer?
@@ -40,10 +47,64 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 	private var clipboardMonitoringPreference = ClipboardMonitoringPreference()
 	private let clipboardHistoryManager = ClipboardHistoryManager(maxItems: 50)
 	private let shortcutActionsModel = ShortcutActionsModel(run: runSoftOrScript)
-	private let updater = GitHubReleaseUpdater()
 	private var clipboardHistoryWindowController: ClipboardHistoryWindowController?
-	private var hyperSwitchWindowController: HyperSwitchWindowController?
 	private var pasteFlowWindowController: PasteFlowWindowController?
+	#if APP_STORE
+	private var settingsWindow: NSWindow?
+
+	func applicationDidFinishLaunching(_ notification: Notification) {
+		statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
+		statusItem.button?.title = "⌘"
+		let menu = NSMenu()
+		menu.addItem(withTitle: "设置与使用指南…", action: #selector(showSettings), keyEquivalent: "")
+		menu.addItem(withTitle: "快速搜索…", action: #selector(showSearchWindow), keyEquivalent: "")
+		menu.addItem(withTitle: "剪贴板历史…", action: #selector(handleClipboardHistoryHotKey), keyEquivalent: "")
+		clipboardMonitoringMenuItem = menu.addItem(withTitle: "启用剪贴板历史/PasteFlow", action: #selector(toggleClipboardMonitoring), keyEquivalent: "")
+		let styleItem = NSMenuItem(title: "使用晾衣绳样式", action: #selector(toggleClotheslineStyle(_:)), keyEquivalent: "")
+		styleItem.target = self
+		styleItem.state = clotheslinePreference.isEnabled ? .on : .off
+		styleItem.toolTip = "取消勾选后，剪贴板历史将使用传统样式"
+		menu.addItem(styleItem)
+		let edgeItem = NSMenuItem(title: "鼠标停留在屏幕顶端显示剪贴板历史", action: #selector(toggleTopEdge(_:)), keyEquivalent: "")
+		edgeItem.target = self
+		edgeItem.toolTip = "在屏幕顶部稍停，查看剪贴板历史"
+		menu.addItem(edgeItem)
+		applyTopEdgePreference(edgeItem)
+		menu.addItem(.separator())
+		menu.addItem(withTitle: AppVersionLabel.text(), action: nil, keyEquivalent: "")
+		menu.addItem(withTitle: "退出随取", action: #selector(quit), keyEquivalent: "q")
+		for item in menu.items { item.target = self }
+		statusItem.menu = menu
+		if let appMenu = NSApp.mainMenu?.items.first?.submenu {
+			appMenu.insertItem(.separator(), at: 0)
+			for (index, item) in menu.items.prefix(3).enumerated() {
+				if let copy = item.copy() as? NSMenuItem {
+					appMenu.insertItem(copy, at: index)
+				}
+			}
+		}
+		setupClipboardHistory()
+		SnapFlowKit.onKeyDown(for: .quickSearch) { [weak self] in self?.showSearchWindow() }
+		showSettings()
+	}
+
+	@objc private func showSettings() {
+		if settingsWindow == nil {
+			let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 560, height: 460),
+				styleMask: [.titled, .closable, .miniaturizable], backing: .buffered, defer: false)
+			window.title = "随取"
+			window.isReleasedWhenClosed = false
+			window.contentViewController = NSHostingController(rootView: ContentView(
+				model: shortcutActionsModel, onShowHyperSwitchPreview: {}))
+			window.center()
+			settingsWindow = window
+		}
+		NSApp.activate(ignoringOtherApps: true)
+		settingsWindow?.makeKeyAndOrderFront(nil)
+	}
+
+	@objc private func quit() { NSApp.terminate(nil) }
+	#else
 	private var updateMenuItem: NSMenuItem?
 	private var isCheckingForUpdates = false
 	private var isDownloadingUpdate = false
@@ -229,6 +290,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 		networkSpeedMenuItem?.state = networkSpeedPreference.isEnabled ? .on : .off
 	}
 
+	#endif
 	@objc private func toggleClotheslineStyle(_ sender: NSMenuItem) {
 		clotheslinePreference.isEnabled.toggle()
 		sender.state = clotheslinePreference.isEnabled ? .on : .off
@@ -259,6 +321,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 			edgeLine = nil
 			line.dismiss?()
 		}
+		#if APP_STORE
+		guard let screen = NSScreen.screens.first(where: { $0.frame.contains(point) }),
+		      edgeTrigger.update(point: point, frame: screen.frame, time: ProcessInfo.processInfo.systemUptime) != nil,
+		      NSEvent.pressedMouseButtons == 0, NSEvent.modifierFlags.intersection([.command, .control, .option, .shift]).isEmpty,
+		      NSApp.keyWindow == nil, NSApp.modalWindow == nil, clipboardHistoryWindowController == nil else { return }
+		handleClipboardHistoryHotKey()
+		edgeLine = clipboardHistoryWindowController?.window?.contentView as? ClotheslineView
+		#else
 		guard let screen = NSScreen.screens.first(where: { $0.frame.contains(point) }),
 		      let panel = edgeTrigger.update(point: point, frame: screen.frame, time: ProcessInfo.processInfo.systemUptime),
 		      NSEvent.pressedMouseButtons == 0, NSEvent.modifierFlags.intersection([.command, .control, .option, .shift]).isEmpty,
@@ -273,6 +343,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 			showHyperSwitchPreviewWindow()
 			edgeLine = hyperSwitchWindowController?.window?.contentView as? ClotheslineView
 		}
+		#endif
 	}
 
 	@objc private func toggleClipboardMonitoring() {
@@ -295,6 +366,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 		clipboardMonitoringMenuItem?.state = clipboardMonitoringPreference.isEnabled ? .on : .off
 	}
 
+	#if !APP_STORE
 	private func showPermissionGuide() {
 		if let controller = permissionGuideWindowController {
 			controller.show()
@@ -391,8 +463,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 		}
 		doubleCommandHotKey?.start()
 	}
-	
-	private func showSearchWindow() {
+	#endif
+
+	@objc private func showSearchWindow() {
 		if let controller = searchWindowController, controller.isVisible {
 			controller.activateAndFocus()
 			return
@@ -418,6 +491,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 		}
 	}
 
+	#if !APP_STORE
 	private func setupHyperSwitch() {
 		let migrationKey = "didMigrateHyperSwitchShortcutToCommandTab"
 		if !UserDefaults.standard.bool(forKey: migrationKey) {
@@ -484,6 +558,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 		hyperSwitchWindowController = controller
 		controller.show(direction: direction)
 	}
+	#endif
 
 	private func showPasteFlowPanel(for text: String) {
 		guard clipboardMonitoringPreference.isEnabled else { return }
@@ -500,7 +575,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 		controller.show()
 	}
 	
-	private func handleClipboardHistoryHotKey() {
+	@objc private func handleClipboardHistoryHotKey() {
 		guard clipboardMonitoringPreference.isEnabled else { return }
 
 		if let controller = clipboardHistoryWindowController, controller.isVisible {
@@ -570,6 +645,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 		NSUserNotificationCenter.default.deliver(notification)
 	}
 
+	#if !APP_STORE
 	private func startNetworkSpeedMonitor() {
 		guard networkSpeedMonitor == nil else { return }
 		let monitor = NetworkSpeedMonitor { [weak self] speed in
@@ -578,8 +654,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 		networkSpeedMonitor = monitor
 		monitor.start()
 	}
+	#endif
+
+
 }
 
+#if !APP_STORE
 struct NetworkSpeed: Equatable {
 	let uploadBytesPerSecond: UInt64
 	let downloadBytesPerSecond: UInt64
@@ -930,6 +1010,8 @@ final class DoubleCommandHotKey {
 		}
 	}
 }
+
+#endif
 
 final class KeyableWindow: NSWindow {
 	override var canBecomeKey: Bool { true }

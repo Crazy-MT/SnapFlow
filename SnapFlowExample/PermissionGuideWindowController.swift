@@ -1,3 +1,4 @@
+#if !APP_STORE
 import Cocoa
 import ApplicationServices
 import CoreGraphics
@@ -252,3 +253,4 @@ private struct PermissionStepView: View {
 		.cornerRadius(10)
 	}
 }
+#endif

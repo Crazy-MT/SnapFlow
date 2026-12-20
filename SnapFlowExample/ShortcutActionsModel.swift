@@ -71,6 +71,14 @@ final class ShortcutActionsModel: ObservableObject {
 	}
 }
 
+#if APP_STORE
+enum ApplicationBookmark {
+	static func key(for url: URL) -> String? {
+		guard url.isFileURL, url.pathExtension.lowercased() == "app" else { return nil }
+		return "applicationBookmark:" + url.path
+	}
+}
+#else
 enum ShortcutScript {
 	static func process(for url: URL) -> Process {
 		let task = Process()
@@ -87,3 +95,4 @@ enum ShortcutScript {
 		return task
 	}
 }
+#endif
