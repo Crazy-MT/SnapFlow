@@ -4,8 +4,15 @@ enum HyperSwitchDirection: Int {
 	case forward = 1
 	case backward = -1
 
+	func initialIndex(count: Int, frontmostFirst: Bool) -> Int {
+		guard count > 1 else { return 0 }
+		if self == .backward { return count - 1 }
+		return frontmostFirst ? 1 : 0
+	}
+
 	static func tab(modifiers: NSEvent.ModifierFlags, requiresCommand: Bool) -> Self? {
-		var flags = modifiers.intersection(.deviceIndependentFlagsMask).subtracting(.capsLock)
+		// CGEvent can include non-key flags in the device-independent mask.
+		var flags = modifiers.intersection([.command, .shift, .control, .option, .function, .numericPad, .help])
 		if requiresCommand && !flags.contains(.command) { return nil }
 		flags.remove(.command)
 		switch flags {
@@ -20,16 +27,17 @@ struct HyperSwitchWindowIdentity {
 	let title: String
 	let bounds: CGRect?
 
-	// Some full-screen apps expose a CG title but no AX title. Only use geometry
-	// alone when both APIs identify exactly one window at that frame.
-	func accessibilityMatch(in windows: [Self], processWindows: [Self], isFullScreen: (Int) -> Bool) -> Int? {
+	// Browsers may report different CG and AX titles. Require unique geometry
+	// on both sides before accepting an on-screen title mismatch.
+	func accessibilityMatch(in windows: [Self], processWindows: [Self], onScreen: Bool = false,
+	                        isFullScreen: (Int) -> Bool) -> Int? {
 		if let match = uniqueMatch(in: windows) { return match }
 		guard !title.isEmpty, let bounds else { return nil }
 		let frame = Self(title: "", bounds: bounds)
 		guard frame.uniqueMatch(in: processWindows) != nil,
-		      let index = frame.uniqueMatch(in: windows),
-		      windows[index].title.isEmpty, isFullScreen(index) else { return nil }
-		return index
+		      let index = frame.uniqueMatch(in: windows) else { return nil }
+		if onScreen && !windows[index].title.isEmpty { return index }
+		return windows[index].title.isEmpty && isFullScreen(index) ? index : nil
 	}
 
 	func uniqueMatch(in windows: [Self]) -> Int? {

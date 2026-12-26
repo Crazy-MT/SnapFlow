@@ -541,7 +541,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 showHyperSwitchPreviewWindow()
         }
 
-        private func showHyperSwitchPreviewWindow(direction: HyperSwitchDirection = .forward) {
+	private func showHyperSwitchPreviewWindow(direction: HyperSwitchDirection? = nil) {
                 guard !SnapFlowPermissionGuide.needsGuide else {
                         showPermissionGuide()
                         return

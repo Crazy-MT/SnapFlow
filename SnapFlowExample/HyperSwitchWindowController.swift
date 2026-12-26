@@ -66,7 +66,7 @@ enum HyperSwitchWindowProvider {
 		guard let windowElement = axWindow(in: appElement, matching: item) else { return }
 
 		guard AXUIElementPerformAction(windowElement, kAXRaiseAction as CFString) == .success else { return }
-		application.activate(options: [])
+		application.activate(options: [.activateIgnoringOtherApps])
 		AXUIElementSetAttributeValue(appElement, kAXFocusedWindowAttribute as CFString, windowElement)
 		AXUIElementSetAttributeValue(windowElement, kAXMainAttribute as CFString, kCFBooleanTrue)
 	}
@@ -131,7 +131,8 @@ enum HyperSwitchWindowProvider {
 		let target = identities[index]
 		guard target.uniqueMatch(in: identities) == index else { return nil }
 		let candidates = windows.map(axIdentity)
-		let match = target.accessibilityMatch(in: candidates, processWindows: identities) { index in
+		let onScreen = processWindows[index][kCGWindowIsOnscreen as String] as? Bool == true
+		let match = target.accessibilityMatch(in: candidates, processWindows: identities, onScreen: onScreen) { index in
 			axValue(windows[index], "AXFullScreen") as? Bool == true
 		}
 		guard let match else { return nil }
@@ -203,6 +204,7 @@ final class HyperSwitchWindowController: NSWindowController, NSWindowDelegate {
 	private let useClothesline: Bool
 	private var collection: PanelCollectionView?
 	private var commandHeld = false
+	private var pendingSelection: HyperSwitchWindow?
 
 	var isVisible: Bool {
 		guard let window else { return false }
@@ -236,13 +238,22 @@ final class HyperSwitchWindowController: NSWindowController, NSWindowDelegate {
 		fatalError("init(coder:) has not been implemented")
 	}
 
-	func show(direction: HyperSwitchDirection = .forward) {
+	func show(direction: HyperSwitchDirection?) {
 		isClosing = false
 		SnapFlowKit.disable(.hyperSwitch)
 		HyperSwitchWindowProvider.requestScreenCaptureAccessIfNeeded()
-		commandHeld = NSEvent.modifierFlags.contains(.command)
+		// The event tap dispatches asynchronously. Command may already be up.
+		commandHeld = direction != nil && SnapFlowKit.getShortcut(for: .hyperSwitch)?.modifiers.contains(.command) == true
+		let frontmostPID = NSWorkspace.shared.frontmostApplication?.processIdentifier
 		windows = HyperSwitchWindowProvider.visibleWindows()
-		selectedIndex = direction == .backward ? windows.count - 1 : 0
+		selectedIndex = direction?.initialIndex(
+			count: windows.count, frontmostFirst: windows.first?.processID == frontmostPID
+		) ?? 0
+		defer {
+			if commandHeld {
+				commitIfCommandReleased(flags: NSEvent.modifierFlags)
+			}
+		}
 		setupContentView()
 		window?.alphaValue = 0
 		window?.makeKeyAndOrderFront(nil)
@@ -516,11 +527,8 @@ final class HyperSwitchWindowController: NSWindowController, NSWindowDelegate {
 
 	private func commitSelection() {
 		guard !isClosing, windows.indices.contains(selectedIndex) else { return }
-		let item = windows[selectedIndex]
+		pendingSelection = windows[selectedIndex]
 		closeWindow()
-		DispatchQueue.main.asyncAfter(deadline: .now() + 0.08) {
-			HyperSwitchWindowProvider.activate(item)
-		}
 	}
 
 	private func commitIfCommandReleased(flags: NSEvent.ModifierFlags) {
@@ -584,6 +592,12 @@ final class HyperSwitchWindowController: NSWindowController, NSWindowDelegate {
 			self.globalFlagsMonitor = nil
 		}
 		SnapFlowKit.enable(.hyperSwitch)
+		if let item = pendingSelection {
+			pendingSelection = nil
+			DispatchQueue.main.async {
+				HyperSwitchWindowProvider.activate(item)
+			}
+		}
 		onClose()
 	}
 

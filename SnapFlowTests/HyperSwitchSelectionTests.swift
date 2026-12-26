@@ -2,6 +2,14 @@ import Cocoa
 import XCTest
 
 final class HyperSwitchSelectionTests: XCTestCase {
+	func testFirstTabSkipsOnlyTheCurrentWindow() {
+		XCTAssertEqual(HyperSwitchDirection.forward.initialIndex(count: 3, frontmostFirst: true), 1)
+		XCTAssertEqual(HyperSwitchDirection.forward.initialIndex(count: 3, frontmostFirst: false), 0)
+		XCTAssertEqual(HyperSwitchDirection.backward.initialIndex(count: 3, frontmostFirst: true), 2)
+		XCTAssertEqual(HyperSwitchDirection.forward.initialIndex(count: 1, frontmostFirst: true), 0)
+		XCTAssertEqual(HyperSwitchDirection.backward.initialIndex(count: 0, frontmostFirst: false), 0)
+	}
+
 	func testGridBalancesLastRowAndRespectsScreenWidth() {
 		let layout = HyperSwitchLayout(count: 7, maxWidth: 1384)
 		XCTAssertEqual(layout.columns, 4)
@@ -22,6 +30,8 @@ final class HyperSwitchSelectionTests: XCTestCase {
 		XCTAssertEqual(HyperSwitchDirection.tab(modifiers: [.shift, .command, .capsLock], requiresCommand: true), .backward)
 		XCTAssertNil(HyperSwitchDirection.tab(modifiers: .shift, requiresCommand: true))
 		XCTAssertEqual(HyperSwitchDirection.tab(modifiers: .shift, requiresCommand: false), .backward)
+		let recordedFlags = NSEvent.ModifierFlags(rawValue: 0x2010_0000)
+		XCTAssertEqual(HyperSwitchDirection.tab(modifiers: recordedFlags, requiresCommand: true), .forward)
 		for extra in [NSEvent.ModifierFlags.option, .control, .function] {
 			XCTAssertNil(HyperSwitchDirection.tab(modifiers: [.command, extra], requiresCommand: true))
 			XCTAssertNil(HyperSwitchDirection.tab(modifiers: [.shift, extra], requiresCommand: false))
@@ -84,6 +94,20 @@ final class HyperSwitchSelectionTests: XCTestCase {
 		let window = HyperSwitchWindowIdentity(title: "GitUI", bounds: .zero)
 		XCTAssertEqual(target.uniqueMatch(in: [window]), 0)
 		XCTAssertNil(target.uniqueMatch(in: [window, window]))
+	}
+
+	func testDifferentBrowserTitlesRequireUniqueOnScreenGeometry() {
+		let bounds = CGRect(x: 0, y: 33, width: 1512, height: 949)
+		let target = HyperSwitchWindowIdentity(title: "Browser", bounds: bounds)
+		let page = HyperSwitchWindowIdentity(title: "Page - Browser", bounds: bounds)
+		func match(_ cg: [HyperSwitchWindowIdentity], _ ax: [HyperSwitchWindowIdentity], visible: Bool = true) -> Int? {
+			target.accessibilityMatch(in: ax, processWindows: cg, onScreen: visible) { _ in false }
+		}
+		XCTAssertEqual(match([target], [page]), 0)
+		XCTAssertNil(match([target], [page], visible: false))
+		XCTAssertNil(match([target, page], [page]))
+		XCTAssertNil(match([target], [page, page]))
+		XCTAssertNil(match([target], [.init(title: "Other", bounds: .zero)]))
 	}
 
 	func testFullScreenWindowWithMissingAccessibilityTitleRequiresUniqueFrameOnBothSides() {
